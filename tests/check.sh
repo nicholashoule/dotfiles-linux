@@ -372,6 +372,44 @@ done < <(bind -v)
 BASH
 }
 
+# .bashrc sets LS_COLORS from dircolors in an interactive shell when nothing set
+# it, from ~/.dircolors when that exists, and exports it; it keeps a value the
+# distribution set, and leaves LS_COLORS unset without dircolors and in
+# non-interactive shells. Only that block of .bashrc runs, its interactive-only
+# test replaced, with a stand-in dircolors that prints which file it read.
+check_ls_colors() {
+    local home stub
+    home=$(new_home)
+    stub="$TEST_ROOT/dircolors"
+    mkdir -p "$stub"
+    cat >"$stub/dircolors" <<'STUB'
+#!/bin/sh
+if [ -n "${2-}" ]; then echo "LS_COLORS='di=01;36:'; export LS_COLORS"; else echo "LS_COLORS='di=01;34:'; export LS_COLORS"; fi
+STUB
+    chmod +x "$stub/dircolors"
+    expect ".bashrc ls colors" "di=01;34:|exported|di=01;36:|di=01;35|unset|unset" \
+        "$home" PATH="$stub" -- "$REPO/home/.bashrc" "$SED_BIN" <<'BASH'
+rc=$1 sed=$2
+block() { "$sed" -n -e '/^# Colors for ls, grep, and completion lists$/,/^fi$/p' "$rc"; }
+interactive() { source <(block | "$sed" 's/\$- == \*i\*/i == i/'); }
+interactive
+printf '%s|' "$LS_COLORS"
+if [[ $(declare -p LS_COLORS) == 'declare -x '* ]]; then printf 'exported|'; fi
+unset LS_COLORS
+: >"$HOME/.dircolors"
+interactive
+printf '%s|' "$LS_COLORS"
+LS_COLORS='di=01;35'
+interactive
+printf '%s|' "$LS_COLORS"
+unset LS_COLORS
+PATH=/nonexistent interactive
+printf '%s|' "${LS_COLORS-unset}"
+source <(block)
+printf '%s' "${LS_COLORS-unset}"
+BASH
+}
+
 # .bashrc appends the completion colors to LS_COLORS once, however often it runs,
 # after the distribution's entries so they win, sets just these when LS_COLORS
 # is unset, keeps LS_COLORS's export state, and leaves non-interactive shells
@@ -1012,6 +1050,9 @@ go_release() {
 # It refuses a wrong checksum, a version the list lacks, an install directory
 # that is not a Go toolchain, a bad argument, an unknown CPU, or a missing tool,
 # changing nothing, and leaves a go in ~/.local/bin that is not its link alone.
+# It keeps a newer toolchain unless a version is named, reads versions with
+# GOTOOLCHAIN=local, picks stable releases by number from a list in any order
+# or layout, and changes nothing with --dry-run.
 # A stub curl serves the list and the archives and logs each URL.
 check_go_installer() {
     local stubs="$TEST_ROOT/go" home status output tool latest previous patched older pair
@@ -1119,7 +1160,57 @@ STUB
         [[ $status -eq $(cut -d'|' -f2 <<<"$pair") && $output == *"${pair##*|}"* && ! -e $home/curl.log ]] ||
             fail "install-go.sh, ${pair%%|*}" "exit status $status: $output"
     done
+    status=0
+    output=$(run_go_installer "$home" -- --latest 1.25.0) || status=$?
+    [[ $status -eq 2 && $output == *'not both'* && ! -e $home/curl.log ]] ||
+        fail "install-go.sh --latest 1.25.0" "exit status $status: $output"
     pass "install-go.sh refuses a bad argument, an unknown CPU, or a missing tool before downloading"
+
+    # A newer toolchain, as --latest installs, stays on a plain run.
+    home=$(new_home)
+    status=0
+    output=$(run_go_installer "$home" -- --latest) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 ]] ||
+        fail "install-go.sh --latest, new home" "exit status $status: $output"
+    status=0
+    output=$(run_go_installer "$home") || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 in '*' is newer than go1.26.10; left alone'* &&
+        $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 && $(grep -c 'tar.gz' "$home/curl.log") -eq 1 ]] ||
+        fail "install-go.sh, newer installed" "exit status $status: $output"
+    pass "install-go.sh leaves a newer toolchain alone unless a version is named"
+
+    # Versions are read with GOTOOLCHAIN=local: this go reports another version
+    # without it, as one switched by a go.mod asking for a newer toolchain would.
+    cat >"$home/.local/share/go/bin/go" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${GOTOOLCHAIN-} == local ]]; then echo go1.27.3; else echo go1.99.0; fi
+STUB
+    status=0
+    output=$(run_go_installer "$home" -- --latest) || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 is already installed'* ]] ||
+        fail "install-go.sh, GOTOOLCHAIN" "exit status $status: $output"
+    pass "install-go.sh reads versions with GOTOOLCHAIN=local, so a go.mod cannot switch the toolchain"
+
+    # --dry-run changes nothing. Releases count by version number and only when
+    # stable, wherever they are in the list, and the list may be on one line.
+    home=$(new_home)
+    status=0
+    output=$(run_go_installer "$home" -- --dry-run) || status=$?
+    [[ $status -eq 0 &&
+        $output == "Would install go1.26.10 from https://go.dev/dl/go1.26.10.linux-amd64.tar.gz into $home/.local/share/go." &&
+        ! -e $home/.local && $(<"$home/curl.log") == 'https://go.dev/dl/?mode=json' ]] ||
+        fail "install-go.sh --dry-run" "exit status $status: $output"
+    { printf '['; go_release go1.26.10 "$previous"; printf ','; go_release go1.28rc1 "$(printf '%064d' 2)"; printf ','
+        go_release go1.27.3 "$latest"; printf ']'; } | tr -d '\n' >"$stubs/mixed-releases.json"
+    status=0
+    output=$(run_go_installer "$home" CURL_LIST="$stubs/mixed-releases.json" -- --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.26.10 from '* ]] ||
+        fail "install-go.sh --dry-run, an unordered list on one line" "exit status $status: $output"
+    status=0
+    output=$(run_go_installer "$home" CURL_LIST="$stubs/mixed-releases.json" -- --latest --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.27.3 from '* && ! -e $home/.local ]] ||
+        fail "install-go.sh --latest --dry-run, an unordered list on one line" "exit status $status: $output"
+    pass "install-go.sh --dry-run changes nothing, and picks stable releases by number from any order or layout"
 }
 
 # run_uv_installer HOME [VAR=value...] [-- ARG...] prints the output of
@@ -1981,6 +2072,7 @@ main() {
     check_homeskillet_completion
     check_completion_loading
     check_inputrc
+    check_ls_colors
     check_completion_colors
     check_aws_region
     check_telemetry_defaults

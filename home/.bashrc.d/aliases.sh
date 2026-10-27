@@ -1,7 +1,9 @@
 # shellcheck shell=bash
 # Aliases for interactive shells, grouped by purpose and sorted by name within
-# each group. Functions live in functions.sh. Distributions such as Fedora
-# already define ll, l., and colored ls and grep; these add to them.
+# each group. Functions live in functions.sh. Fedora already defines colored ls
+# and grep, ll, and l.; Debian and Ubuntu define colored ls and grep in the
+# user's .bashrc, which this setup replaces, so ls and grep are defined here
+# too, the same way. Their colors come from LS_COLORS, which .bashrc sets.
 [[ $- == *i* ]] || return 0
 
 # Shell
@@ -14,6 +16,7 @@ alias sudo='sudo ' # the trailing space makes the next word alias-expand too
 alias l='ls -lF --color=auto'    # long format, with type marks (/ * @)
 alias la='ls -laF --color=auto'  # long format, including dotfiles
 alias ll='ls -lAhF --color=auto' # long format, including hidden files, human-readable sizes
+alias ls='ls --color=auto'       # color each kind of file
 alias lsf='ls -d * --color=auto' # list only files in the current directory
 
 # Directory listing shortcuts
@@ -37,8 +40,11 @@ alias cd8='cd ../../../../../../../..'    # go up eight directory levels
 alias cd9='cd ../../../../../../../../..' # go up nine directory levels
 
 # Tools
-# Git, tmux, and other tools
+# Git, grep, tmux, and other tools
+alias gitcm='git commit'                     # commit
 alias githash='git rev-parse --short=8 HEAD' # short hash of the current commit
+alias grep='grep --color=auto'               # highlight matches
+alias gs='git status'                        # status; `command gs` runs Ghostscript
 alias tmuxa='tmux attach -d -t'              # tmuxa SESSION: attach, detaching other clients
 alias tree='tree -C'                         # color output, even when piped
 

@@ -10,9 +10,10 @@
 #   2. environment     ~/.local/bin and ~/bin lead PATH so user tools win, and
 #                      the helpers in ~/.local/share/helpers/sh go last;
 #                      DO_NOT_TRACK opts out of telemetry
-#   3. completion      completion list colors, then bash-completion for
-#                      interactive shells, unless step 1 already loaded it, so
-#                      every snippet can register its own
+#   3. completion      LS_COLORS from dircolors when nothing set it, completion
+#                      list colors, then bash-completion for interactive
+#                      shells, unless step 1 already loaded it, so every
+#                      snippet can register its own
 #   4. ~/.bashrc.d/*   one file per tool, sourced in glob (alphabetical) order;
 #                      prefix a name with 00- or zz- to run it first or last.
 #                      Machine-specific settings go in ~/.bashrc.d/local.sh,
@@ -59,6 +60,20 @@ export DO_NOT_TRACK=${DO_NOT_TRACK:-1}
 
 # Uncomment the following line if you don't like systemctl's auto-paging feature:
 # export SYSTEMD_PAGER=
+
+# Colors for ls, grep, and completion lists
+# LS_COLORS gives each kind of file its color in ls and in completion lists.
+# Fedora sets it in /etc/bashrc; Debian and Ubuntu set it in the user's
+# .bashrc, which this file replaces, so when nothing set it, take it from
+# dircolors, which reads ~/.dircolors when there is one. The ls and grep
+# aliases that use it are in ~/.bashrc.d/aliases.sh.
+if [[ $- == *i* && -z ${LS_COLORS-} ]] && command -v dircolors >/dev/null; then
+    if [[ -r ~/.dircolors ]]; then
+        eval "$(dircolors -b ~/.dircolors)"
+    else
+        eval "$(dircolors -b)"
+    fi
+fi
 
 # Completion list colors
 # ~/.inputrc colors completion lists from LS_COLORS. Readline shows words that

@@ -189,7 +189,7 @@ repository; afterward they are ordinary commands:
 | [init-local.sh](home/.local/share/helpers/sh/init-local.sh) | Creates `~/.bashrc.d/local.sh`, readable only by you and holding only commented examples, unless one exists; `--force` renames an existing one to a timestamped backup and replaces it; `--dry-run` only reports |
 | [install-dotnet.sh](home/.local/share/helpers/sh/install-dotnet.sh) | Installs a .NET SDK with Microsoft's `dotnet-install.sh`: the latest LTS, or the release or version you name, into `~/.dotnet` unless told otherwise |
 | [install-vscode.sh](home/.local/share/helpers/sh/install-vscode.sh) | Installs VS Code and its `code` command from Microsoft's signed package repository with dnf or apt (needs sudo), unless `code` is already there; succeeds only when `code --version` runs |
-| [install-go.sh](home/.local/share/helpers/sh/install-go.sh) | Installs Go from go.dev into `~/.local/share/go` (or `GO_INSTALL_DIR`): the newest patch of the release one behind the latest, the latest with `--latest`, or a version (`install-go.sh 1.26.10`), after checking the archive's SHA-256; links `go` and `gofmt` into `~/.local/bin`, which leads PATH; rerun it to move to a newer patch |
+| [install-go.sh](home/.local/share/helpers/sh/install-go.sh) | Installs Go from go.dev into `~/.local/share/go` (or `GO_INSTALL_DIR`): the newest patch of the release one behind the latest, the latest with `--latest`, or a version (`install-go.sh 1.26.10`), counting only stable releases, by version number, after checking the archive's SHA-256; links `go` and `gofmt` into `~/.local/bin`, which leads PATH; rerun it to move to a newer patch. A newer toolchain stays unless you name a version, versions are read with `GOTOOLCHAIN=local` so a `go.mod` cannot switch toolchains, and `--dry-run` reports what it would install |
 | [install-oh-my-posh.sh](home/.local/share/helpers/sh/install-oh-my-posh.sh) | Installs Oh My Posh from its GitHub release into `~/.local/bin`, the latest or the version given (`install-oh-my-posh.sh 31.9.1`), after checking the binary's SHA-256; leaves a matching binary alone; turns on config auto-reload |
 | [install-uv.sh](home/.local/share/helpers/sh/install-uv.sh) | Installs `uv` and `uvx` from uv's GitHub release into `~/.local/bin`, which leads PATH, the latest or the version given (`install-uv.sh 0.13.6`), after checking the archive's SHA-256 and that the unpacked `uv` reports that version; leaves a `uv` already at that version alone; rerun it to move to a newer release |
 
@@ -295,7 +295,7 @@ aliases, functions, completions, and the prompt load only in interactive shells.
 
 | Snippet | Always applied | Interactive shells |
 | --- | --- | --- |
-| [aliases.sh](home/.bashrc.d/aliases.sh) | — | aliases: `l`, `la`, `hist`, `sudo`, `githash`, `tmuxa`, `tree`, `vi` for vim, and directory shortcuts (`..` to `.....`, `cd1` to `cd9`) |
+| [aliases.sh](home/.bashrc.d/aliases.sh) | — | aliases: `l`, `la`, `ls` and `grep` in color, `hist`, `sudo`, `gs` (`git status`), `gitcm` (`git commit`), `githash`, `tmuxa`, `tree`, `vi` for vim, and directory shortcuts (`..` to `.....`, `cd1` to `cd9`); `gs` hides Ghostscript's command, which `command gs` still runs |
 | [aws.sh](home/.bashrc.d/aws.sh) | `AWS_REGION` and `AWS_DEFAULT_REGION` default to `us-west-2` (Oregon) | `aws` completion |
 | [dotnet.sh](home/.bashrc.d/dotnet.sh) | .NET telemetry and first-run banner off; `~/.dotnet` and its global tools added to PATH when present | `dotnet` completion |
 | [functions.sh](home/.bashrc.d/functions.sh) | — | shell: `hgrep`, `paths`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
@@ -407,7 +407,10 @@ output. The checks require every file in the repository's completions directory
 to register a completion for the command it is named after.
 
 Completion lists are in color, set by [.inputrc](home/.inputrc), readline's
-configuration, and by `LS_COLORS`:
+configuration, and by `LS_COLORS`, which `ls` uses too. Fedora sets it for
+every shell; Debian and Ubuntu leave it to the user's `.bashrc`, so when
+nothing set it, `.bashrc` takes it from `dircolors`, from `~/.dircolors` when
+that exists:
 
 | Candidate | Color (`LS_COLORS` entry) |
 | --- | --- |
@@ -651,6 +654,9 @@ completion from the user directory on first use. It also checks that `.inputrc`
 loads without readline errors and turns on the completion list settings, that
 `~/.inputrc.local` loads last, and that `.bashrc` appends the completion colors
 to `LS_COLORS` once, keeping its export state, and only in interactive shells.
+Against a stand-in `dircolors`, it checks that `.bashrc` sets an exported
+`LS_COLORS` when nothing set it, from `~/.dircolors` when that exists, and
+keeps one already set.
 When vim and tmux are installed, it loads `.vimrc` and `tmux.conf`, fails on any
 error, and checks vim's ruler, tmux's terminal title, and the red tab of a
 window running `sudo` or `su` (stand-ins named after them, so nothing runs as
