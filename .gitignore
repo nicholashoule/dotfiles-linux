@@ -59,6 +59,9 @@
 home/.bashrc.d/local.sh
 home/.bash_logout.local
 home/.inputrc.local
+# ~/.gitconfig holds your name, email, and signing key; shared Git settings are in
+# home/.config/git/config.
+home/.gitconfig
 
 # Editors, operating systems, and agent local state
 /.vscode/
