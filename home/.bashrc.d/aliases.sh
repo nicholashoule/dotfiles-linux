@@ -1,9 +1,8 @@
 # shellcheck shell=bash
-# Aliases for interactive shells, grouped by purpose and sorted by name within
-# each group. Functions live in functions.sh. Fedora already defines colored ls
-# and grep, ll, and l.; Debian and Ubuntu define colored ls and grep in the
-# user's .bashrc, which this setup replaces, so ls and grep are defined here
-# too, the same way. Their colors come from LS_COLORS, which .bashrc sets.
+# Aliases for interactive shells, grouped by purpose and sorted by name within each group. Functions live in
+# functions.sh. Fedora already defines colored ls and grep, ll, and l.; Debian and Ubuntu define colored ls and grep in
+# the user's .bashrc, which this setup replaces, so ls and grep are defined here too, the same way. Their colors come
+# from LS_COLORS, which .bashrc sets.
 [[ $- == *i* ]] || return 0
 
 # Shell
@@ -52,3 +51,6 @@ alias tree='tree -C'                         # color output, even when piped
 if command -v vim >/dev/null; then
     alias vi='vim' # only when vim exists, so vi keeps working without it
 fi
+
+# Completion for the aliases of Git commands (see 00-completion.sh)
+complete_alias gitcm gs
