@@ -27,7 +27,9 @@ readonly PASTE='workbench.action.terminal.paste'
 readonly SETTINGS=(telemetry.telemetryLevel extensions.ignoreRecommendations
     extensions.showRecommendationsOnlyOnDemand workbench.remoteIndicator.showExtensionRecommendations
     python.terminal.shellIntegration.enabled editor.rulers prettier.printWidth)
-readonly USER_DIRS=("${XDG_CONFIG_HOME:-$HOME/.config}"/{Code,'Code - Insiders',VSCodium}/User
+readonly USER_DIRS=("${XDG_CONFIG_HOME:-$HOME/.config}/Code/User"
+    "${XDG_CONFIG_HOME:-$HOME/.config}/Code - Insiders/User"
+    "${XDG_CONFIG_HOME:-$HOME/.config}/VSCodium/User"
     "$HOME/.var/app/com.visualstudio.code/config/Code/User"
     "$HOME/.var/app/com.visualstudio.code.insiders/config/Code - Insiders/User"
     "$HOME/.var/app/com.vscodium.codium/config/VSCodium/User")
