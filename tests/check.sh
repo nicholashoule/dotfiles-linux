@@ -3,10 +3,9 @@
 #
 # Usage: bash tests/check.sh [MANAGER]
 #
-# Each shell check runs a startup file with bash in an empty environment (env -i)
-# and a throwaway HOME, so nothing reads or changes your real home. Passing a built
-# homeskillet binary as MANAGER also links, checks, and unlinks every file under
-# home/ in a temporary home, and dry-runs the setup steps.
+# Each shell check runs a startup file with bash in an empty environment (env -i) and a throwaway HOME, so nothing reads
+# or changes your real home. Passing a built homeskillet binary as MANAGER also links, checks, and unlinks every file
+# under home/ in a temporary home, and dry-runs the setup steps.
 # Exit status: 0 when all checks pass, 1 when a check fails, 2 for usage errors.
 
 # POSIX syntax until bash is confirmed, so `sh tests/check.sh` fails clearly.
@@ -26,6 +25,7 @@ MANAGER_OUTPUT=''
 SED_BIN=''
 SNIPPETS=()
 TEST_ROOT=''
+LIST_HOME=''
 
 # usage information
 usage() {
@@ -63,16 +63,16 @@ cleanup() {
     fi
 }
 
-# setup prepares the environment for the tests, checking required commands,
-# locating snippets, and creating a temporary test root.
+# setup prepares the environment for the tests, checking required commands, locating snippets, and creating a temporary
+# test root.
 setup() {
     local cmd
     for cmd in env find ls mktemp readlink sed; do
         command -v "$cmd" >/dev/null || die "missing required command: $cmd"
     done
     SED_BIN=$(command -v sed)
-    # Git in the throwaway repositories ignores the user's and the system's config,
-    # so commit signing, hooks, and templates set there never run or prompt here.
+    # Git in the throwaway repositories ignores the user's and the system's config, so commit signing, hooks, and
+    # templates set there never run or prompt here.
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 
     SNIPPETS=("$REPO"/home/.bashrc.d/*)
@@ -114,8 +114,8 @@ expect() {
 }
 
 # manage HOME COMMAND [OPTION...]
-# Runs a manager command for this repository against HOME and keeps its output in
-# MANAGER_OUTPUT; a nonzero exit fails with that output.
+# Runs a manager command for this repository against HOME and keeps its output in MANAGER_OUTPUT; a nonzero exit fails
+# with that output.
 manage() {
     local home=$1 command=$2 status=0
     shift 2
@@ -125,56 +125,69 @@ manage() {
     fi
 }
 
-# .bashrc prepends the user bins once, and its ~/.bashrc.d loop runs golang.sh,
-# which appends the Go bin directory for each `go env` outcome. The go stubs print
-# GOBIN, GOPATH, and GOTELEMETRY on separate lines, as `go env` does.
+# .bashrc prepends the user bins once, and its ~/.bashrc.d loop runs golang.sh, which appends the Go bin directory that
+# the environment, or else the file `go env -w` writes, names. go runs only to turn telemetry off, once: the stub logs
+# its arguments and saves the mode as Go does.
 check_shell_path() {
-    local home mode label prefix suffix
-    home=$(new_home)
-    mkdir "$home/.bashrc.d"
-    ln -s "$REPO/home/.bashrc.d/golang.sh" "$home/.bashrc.d/golang.sh"
-    for mode in absent failure partial gopath gobin relative telemetry; do
-        prefix=''
-        suffix=''
+    local home mode label log suffix
+    for mode in absent default gopath gobin environment ignored relative telemetry; do
+        home=$(new_home)
+        mkdir -p "$home/.bashrc.d" "$home/.config/go/telemetry"
+        ln -s "$REPO/home/.bashrc.d/golang.sh" "$home/.bashrc.d/golang.sh"
+        printf 'off 2026-01-01' >"$home/.config/go/telemetry/mode"
+        log=''
         case $mode in
-            absent) label='go not installed' ;;
-            failure) label='go env fails' ;;
-            partial) label='go env fails after output' ;;
-            gopath) label='GOPATH from go env' suffix=:/tools/go/bin ;;
-            gobin) label='GOBIN from go env' suffix=:/tools/bin ;;
-            relative) label='relative GOBIN skipped' ;;
+            absent) label='go not installed' suffix='' ;;
+            default) label='default GOPATH' suffix=":$home/go/bin" ;;
+            gopath)
+                label='GOPATH from go env -w' suffix=:/tools/go/bin
+                printf 'GOPATH=/tools/go:/other/go\n' >"$home/.config/go/env"
+                ;;
+            gobin)
+                label='GOBIN from go env -w' suffix=:/tools/bin
+                printf 'GOPATH=/tools/go\nGOBIN=/tools/bin' >"$home/.config/go/env"
+                ;;
+            environment)
+                label='GOBIN from the environment' suffix=:/preset/bin
+                printf 'GOBIN=/tools/bin\n' >"$home/.config/go/env"
+                ;;
+            ignored)
+                label='GOENV=off' suffix=":$home/go/bin"
+                printf 'GOBIN=/tools/bin\n' >"$home/.config/go/env"
+                ;;
+            relative)
+                label='relative GOBIN skipped' suffix=''
+                printf 'GOBIN=relative/bin\n' >"$home/.config/go/env"
+                ;;
             telemetry)
-                label='Go telemetry switched off'
-                prefix='[go telemetry off][go telemetry off]'
-                suffix=:/tools/bin
+                label='Go telemetry switched off once' suffix=":$home/go/bin" log='[local go telemetry off]'
+                printf 'local' >"$home/.config/go/telemetry/mode"
                 ;;
         esac
-        expect ".bashrc PATH, $label" "$prefix$home/.local/bin:$home/bin:/nonexistent$suffix" \
+        expect ".bashrc PATH, $label" "$home/.local/bin:$home/bin:/nonexistent$suffix$log" \
             "$home" -- "$mode" "$REPO/home/.bashrc" "$SED_BIN" <<'BASH'
 case $1 in
-    failure) go() { return 1; } ;;
-    partial) go() { printf '/tools/bin'; return 1; } ;;
-    gopath) go() { printf '\n/tools/go:/other/go\noff\n'; } ;;
-    gobin) go() { printf '/tools/bin\n/tools/go\noff\n'; } ;;
-    relative) go() { printf 'relative/bin\n\noff\n'; } ;;
-    telemetry)
-        go() {
-            if [[ $1 == env ]]; then printf '/tools/bin\n\nlocal\n'; else printf '[go %s]' "$*"; fi
-        }
-        ;;
+    environment) GOBIN=/preset/bin ;;
+    ignored) GOENV=off ;;
 esac
+if [[ $1 != absent ]]; then
+    go() {
+        printf '[%s go %s]' "$GOTOOLCHAIN" "$*" >>"$HOME/go.log"
+        printf 'off 2026-01-01' >"$HOME/.config/go/telemetry/mode"
+    }
+fi
 for attempt in 1 2; do
     source <("$3" -n '/^# User specific environment$/,$p' "$2")
 done
 printf '%s' "$PATH"
+if [[ -e $HOME/go.log ]]; then printf '%s' "$(<"$HOME/go.log")"; fi
 BASH
     done
 }
 
-# .bash_profile skips terminals whose gsettings schemas are missing, without writes.
-# With Ptyxis and GNOME Terminal at their defaults, the first login sets the font and
-# the copy and paste shortcuts (GNOME Terminal keeps its copy key), and a second login
-# writes nothing. The gsettings stub prints each write as "schema key=value".
+# .bash_profile skips terminals whose gsettings schemas are missing, without writes. With Ptyxis and GNOME Terminal at
+# their defaults, the first login sets the font and the copy and paste shortcuts (GNOME Terminal keeps its copy key),
+# and a second login writes nothing. The gsettings stub prints each write as "schema key=value".
 check_terminal_settings() {
     local home profile keys expected
     home=$(new_home)
@@ -189,6 +202,20 @@ BASH
 
     profile=org.gnome.Terminal.Legacy.Profile
     keys=org.gnome.Terminal.Legacy.Keybindings
+    # Without the font, each terminal keeps its own; the keys are set either way.
+    expect ".bash_profile terminals, font missing" \
+        "org.gnome.Ptyxis.Shortcuts copy-clipboard='<ctrl>c'" "$home" \
+        DBUS_SESSION_BUS_ADDRESS=test-session -- "$REPO/home/.bash_profile" <<'BASH'
+gsettings() {
+    case "$1 $2 $3" in
+        'get org.gnome.Ptyxis.Shortcuts copy-clipboard') printf "'<ctrl><shift>c'\n" ;;
+        'get org.gnome.Ptyxis.Shortcuts paste-clipboard') printf "'<ctrl>v'\n" ;;
+        get*) return 1 ;;
+        set*) printf '%s %s=%s' "$2" "$3" "$4" ;;
+    esac
+}
+source "$1"
+BASH
     expected="org.gnome.Ptyxis use-system-font=false
 org.gnome.Ptyxis font-name='MesloLGL Nerd Font 10'
 org.gnome.Ptyxis.Shortcuts copy-clipboard='<ctrl>c'
@@ -221,15 +248,15 @@ gsettings() {
         *) return 1 ;;
     esac
 }
+fc-list() { printf 'MesloLGL Nerd Font\n'; }
 source "$1"
 printf 'second login'
 source "$1"
 BASH
 }
 
-# stub_manager DIR MODE writes a stand-in homeskillet into DIR for the homeskillet.sh
-# checks. Its completion command succeeds with a script that registers a
-# completion (ok), or prints code that must never run and fails (fail), or is
+# stub_manager DIR MODE writes a stand-in homeskillet into DIR for the homeskillet.sh checks. Its completion command
+# succeeds with a script that registers a completion (ok), or prints code that must never run and fails (fail), or is
 # missing with an error, as in a homeskillet too old to have it (old).
 stub_manager() {
     local dir=$1 mode=$2
@@ -260,10 +287,9 @@ SH
     chmod +x "$dir/homeskillet"
 }
 
-# Every file in home/.local/share/bash-completion/completions, sourced alone, registers
-# a completion for the command it is named after (less .bash) and prints nothing,
-# and passes ShellCheck when it is installed. The directory holds no files until a
-# shared completion is added, so the ShellCheck commands leave it to this check.
+# Every file in home/.local/share/bash-completion/completions, sourced alone, registers a completion for the command it
+# is named after (less .bash) and prints nothing, and passes ShellCheck when it is installed. The directory holds no
+# files until a shared completion is added, so the ShellCheck commands leave it to this check.
 check_completion_files() {
     local home file name output
     home=$(new_home)
@@ -284,43 +310,119 @@ BASH
     done
 }
 
-# homeskillet.sh loads the script homeskillet writes itself (homeskillet completion
-# bash) only when that command succeeds: a failing command's output never runs, and
-# a homeskillet too old to have the command, or none at all, leaves nothing
-# registered and prints nothing. Its helper variable is unset. Its interactive-only
-# guard is removed, because the sandbox shell is not interactive; with the guard,
-# a non-interactive shell loads nothing.
+# homeskillet.sh, through 00-completion.sh, registers a stand-in, starting nothing. The first completion loads the
+# script homeskillet writes itself (homeskillet completion bash) only when that command succeeds: a failing command's
+# output never runs, and a homeskillet too old to have the command, or none at all, leaves nothing registered and prints
+# nothing. The stand-in returns 124, so bash completes the same line again. The interactive-only guards are removed,
+# because the sandbox shell is not interactive; with them, such a shell loads nothing.
 check_homeskillet_completion() {
     local home mode expected
     for mode in ok fail old none; do
         home=$(new_home)
-        expected=''
-        if [[ $mode == ok ]]; then
-            expected='complete -o filenames -F _homeskillet homeskillet'
-        fi
+        case $mode in
+            ok) expected='stand-in|124|complete -o filenames -F _homeskillet homeskillet' ;;
+            none) expected='' ;;
+            *) expected='stand-in|124|' ;;
+        esac
         if [[ $mode != none ]]; then
             stub_manager "$home/bin" "$mode"
         fi
         expect "homeskillet.sh completion, generator $mode" "$expected" "$home" PATH="$home/bin" -- \
-            "$REPO/home/.bashrc.d/homeskillet.sh" "$SED_BIN" <<'BASH'
-source <("$2" 's/\[\[ \$- == \*i\* \]\] && //' "$1")
-complete -p homeskillet 2>/dev/null
-if [[ -v homeskillet_completion ]]; then printf ' helper variable left set'; fi
+            "$REPO/home/.bashrc.d" "$SED_BIN" <<'BASH'
+for file in 00-completion homeskillet; do
+    source <("$2" -e 's/\[\[ \$- == \*i\* \]\] && //' -e '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1/$file.sh")
+done
+[[ $(complete -p homeskillet 2>/dev/null) == 'complete -F __dotfiles_load_completion homeskillet' ]] || exit 0
+printf 'stand-in|'
+__dotfiles_load_completion homeskillet
+printf '%s|' "$?"
+complete -p homeskillet 2>/dev/null || :
 BASH
     done
     home=$(new_home)
     stub_manager "$home/bin" ok
     expect "homeskillet.sh completion, non-interactive" '' "$home" PATH="$home/bin" -- \
-        "$REPO/home/.bashrc.d/homeskillet.sh" <<'BASH'
-source "$1"
+        "$REPO/home/.bashrc.d" <<'BASH'
+source "$1/00-completion.sh"
+source "$1/homeskillet.sh"
 complete -p homeskillet 2>/dev/null || :
 BASH
 }
 
-# With bash-completion installed, an interactive .bashrc loads it, and it loads a
-# completion from the user directory on first use: here a throwaway mytool.bash.
-# An empty compatibility directory keeps out the system's extra completion files,
-# so the default handler is bash-completion's own.
+# No snippet starts a tool to write its completion in a new interactive shell: kubectl, uv, and uvx are registered, and
+# their stubs, which log every run, do not run until a completion asks.
+check_lazy_completion() {
+    local home tool
+    home=$(new_home)
+    mkdir "$home/bin"
+    for tool in kubectl uv uvx; do
+        cat >"$home/bin/$tool" <<'SH'
+#!/bin/sh
+name=${0##*/}
+echo "$name $*" >>"$HOME/log"
+echo "complete -W $name-word $name"
+SH
+        chmod +x "$home/bin/$tool"
+    done
+    expect "kubectl, uv, and uvx completion load on the first Tab" \
+        "complete -W 'kubectl-word' kubectl|complete -W 'uv-word' uv|complete -W 'uvx-word' uvx|kubectl completion bash|uv generate-shell-completion bash|uvx --generate-shell-completion bash|" \
+        "$home" PATH="$home/bin:/usr/bin:/bin" -- "$REPO/home/.bashrc.d" <<'BASH'
+for file in 00-completion kubectl python; do
+    source <(sed -e 's/\[\[ \$- == \*i\* \]\] && //' -e '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1/$file.sh")
+done
+if [[ -e $HOME/log ]]; then printf 'ran at startup|'; fi
+for tool in kubectl uv uvx; do
+    # A command typed by its path completes too.
+    __dotfiles_load_completion "$HOME/bin/$tool"
+    printf '%s|' "$(complete -p "$tool")" | sed "s/-W \([a-z-]*\) /-W '\1' /"
+done
+while IFS= read -r line; do printf '%s|' "$line"; done <"$HOME/log"
+BASH
+}
+
+# lazy_completion gives way to a completion already registered and to a completion
+# file named after the command, and complete_alias completes an alias with what it stands for: its words, options, and a
+# completion that first loads itself (124).
+check_completion_choices() {
+    local home
+    home=$(new_home)
+    mkdir -p "$home/.local/share/bash-completion/completions"
+    printf 'complete -W from-file tool\n' >"$home/.local/share/bash-completion/completions/tool"
+    expect "lazy_completion keeps completions already there" \
+        "complete -W mine mine|124 complete -W from-file tool|usage: lazy_completion COMMAND GENERATOR... (2)" "$home" \
+        BASH_COMPLETION_VERSINFO=2 -- "$REPO/home/.bashrc.d/00-completion.sh" "$SED_BIN" <<'BASH'
+source <("$2" -e '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+complete -W mine mine
+lazy_completion mine generator
+complete -p mine | { IFS= read -r line; printf "%s|" "${line//\'/}"; }
+generator() { printf 'complete -W generated tool\n'; }
+lazy_completion tool generator
+__dotfiles_load_completion tool
+printf '%s ' "$?"
+complete -p tool | { IFS= read -r line; printf "%s|" "${line//\'/}"; }
+message=$(lazy_completion tool 2>&1)
+printf '%s (%s)' "$message" "$?"
+BASH
+    expect "complete_alias completes what the alias stands for" \
+        'tool status --sh|2|tool status --sh|16|--short|' "$home" -- "$REPO/home/.bashrc.d/00-completion.sh" "$SED_BIN" <<'BASH'
+source <("$2" -e '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+alias ts='tool status'
+complete_alias ts
+load() { complete -F _tool tool; return 124; }
+_tool() {
+    printf '%s|%s|%s|%s|' "${COMP_WORDS[*]}" "$COMP_CWORD" "$COMP_LINE" "$COMP_POINT"
+    COMPREPLY=(--short)
+}
+complete -F load tool
+COMP_WORDS=(ts --sh) COMP_CWORD=1 COMP_LINE='ts --sh' COMP_POINT=7
+__dotfiles_complete_alias ts --sh ts
+printf '%s|' "${COMPREPLY[@]}"
+BASH
+}
+
+# With bash-completion installed, an interactive .bashrc loads it, and it loads a completion from the user directory on
+# first use: here a throwaway mytool.bash. An empty compatibility directory keeps out the system's extra completion
+# files, so the default handler is bash-completion's own.
 check_completion_loading() {
     local home dir
     if [[ ! -r /usr/share/bash-completion/bash_completion && ! -r /etc/bash_completion ]]; then
@@ -345,20 +447,21 @@ complete -p mytool
 BASH
 }
 
-# .inputrc loads without a readline error, with the distribution's /etc/inputrc
-# where there is one, and turns on the completion list settings (readline 8.1 or
-# later). An ~/.inputrc.local in HOME loads last and wins. Loading it into a
+# .inputrc loads without a readline error, with the distribution's /etc/inputrc where there is one, and turns on the
+# completion list settings (readline 8.1 or later). An ~/.inputrc.local in HOME loads last and wins. Loading it into a
 # non-interactive shell needs emacs mode, without which bind only warns.
 check_inputrc() {
     local home
     home=$(new_home)
-    expect ".inputrc settings" 'set colored-completion-prefix on|set colored-stats on|set visible-stats on|' \
+    expect ".inputrc settings" \
+        'set colored-completion-prefix on|set colored-stats on|set completion-ignore-case on|set mark-symlinked-directories on|set show-all-if-ambiguous on|set visible-stats on|' \
         "$home" -- "$REPO/home/.inputrc" <<'BASH'
 set -o emacs
 bind -f "$1"
 while IFS= read -r line; do
     case $line in
-        'set colored-stats '* | 'set colored-completion-prefix '* | 'set visible-stats '*) printf '%s|' "$line" ;;
+        'set colored-'* | 'set completion-ignore-case '* | 'set mark-symlinked-'* | 'set show-all-if-ambiguous '* | \
+            'set visible-stats '*) printf '%s|' "$line" ;;
     esac
 done < <(bind -v)
 BASH
@@ -372,9 +475,45 @@ done < <(bind -v)
 BASH
 }
 
-# .bashrc appends the completion colors to LS_COLORS once, however often it runs,
-# after the distribution's entries so they win, sets just these when LS_COLORS
-# is unset, keeps LS_COLORS's export state, and leaves non-interactive shells
+# .bashrc sets LS_COLORS from dircolors in an interactive shell when nothing set it, from ~/.dircolors when that exists,
+# and exports it; it keeps a value the distribution set, and leaves LS_COLORS unset without dircolors and in
+# non-interactive shells. Only that block of .bashrc runs, its interactive-only test replaced, with a stand-in dircolors
+# that prints which file it read.
+check_ls_colors() {
+    local home stub
+    home=$(new_home)
+    stub="$TEST_ROOT/dircolors"
+    mkdir -p "$stub"
+    cat >"$stub/dircolors" <<'STUB'
+#!/bin/sh
+if [ -n "${2-}" ]; then echo "LS_COLORS='di=01;36:'; export LS_COLORS"; else echo "LS_COLORS='di=01;34:'; export LS_COLORS"; fi
+STUB
+    chmod +x "$stub/dircolors"
+    expect ".bashrc ls colors" "di=01;34:|exported|di=01;36:|di=01;35|unset|unset" \
+        "$home" PATH="$stub" -- "$REPO/home/.bashrc" "$SED_BIN" <<'BASH'
+rc=$1 sed=$2
+block() { "$sed" -n -e '/^# Colors for ls, grep, and completion lists$/,/^fi$/p' "$rc"; }
+interactive() { source <(block | "$sed" 's/\$- == \*i\*/i == i/'); }
+interactive
+printf '%s|' "$LS_COLORS"
+if [[ $(declare -p LS_COLORS) == 'declare -x '* ]]; then printf 'exported|'; fi
+unset LS_COLORS
+: >"$HOME/.dircolors"
+interactive
+printf '%s|' "$LS_COLORS"
+LS_COLORS='di=01;35'
+interactive
+printf '%s|' "$LS_COLORS"
+unset LS_COLORS
+PATH=/nonexistent interactive
+printf '%s|' "${LS_COLORS-unset}"
+source <(block)
+printf '%s' "${LS_COLORS-unset}"
+BASH
+}
+
+# .bashrc appends the completion colors to LS_COLORS once, however often it runs, after the distribution's entries so
+# they win, sets just these when LS_COLORS is unset, keeps LS_COLORS's export state, and leaves non-interactive shells
 # alone. Only that block of .bashrc runs, its interactive-only test replaced.
 check_completion_colors() {
     local home colors
@@ -412,25 +551,25 @@ BASH
     done
 }
 
-# aws.sh defaults both region variables to Oregon; either preset value wins.
+# aws.sh leaves the region to the user's profile, and when either region variable is set, gives the other its value.
 check_aws_region() {
     local home preset expected
     home=$(new_home)
     for preset in '' AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1; do
-        expected='us-west-2 us-west-2'
+        expected='unset unset'
         if [[ -n $preset ]]; then
             expected='eu-west-1 eu-west-1'
         fi
         expect "aws.sh region, ${preset:-nothing preset}" "$expected" "$home" \
             ${preset:+"$preset"} -- "$REPO/home/.bashrc.d/aws.sh" <<'BASH'
 source "$1"
-printf '%s %s' "$AWS_REGION" "$AWS_DEFAULT_REGION"
+printf '%s %s' "${AWS_REGION-unset}" "${AWS_DEFAULT_REGION-unset}"
 BASH
     done
 }
 
-# Telemetry opt-outs from .bashrc, gcp.sh, terraform.sh, and dotnet.sh are on by
-# default, and values already in the environment win.
+# Telemetry opt-outs from .bashrc, gcp.sh, terraform.sh, and dotnet.sh are on by default, and values already in the
+# environment win.
 check_telemetry_defaults() {
     local home scenario expected
     local -a vars
@@ -456,9 +595,8 @@ BASH
     done
 }
 
-# functions.sh helpers work without external tools where they can, and report
-# incorrect use (status 2) or a missing tool (status 127) clearly. Its
-# interactive-only guard is removed, because the sandbox shell is not interactive.
+# functions.sh helpers work without external tools where they can, and report incorrect use (status 2) or a missing tool
+# (status 127) clearly. Its interactive-only guard is removed, because the sandbox shell is not interactive.
 check_functions() {
     local home
     home=$(new_home)
@@ -475,16 +613,15 @@ printf '%s (%s)' "$message" "$?"
 BASH
 }
 
-# run_secret_scan HOME REPO MODE prints the output of scripts/check-secrets.sh run
-# in REPO with HOME, ignoring the real global Git config, and returns its status.
+# run_secret_scan HOME REPO MODE prints the output of scripts/check-secrets.sh run in REPO with HOME, ignoring the real
+# global Git config, and returns its status.
 run_secret_scan() {
     (cd "$2" && env -i HOME="$1" PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         "$BASH" "$REPO/scripts/check-secrets.sh" "$3" 2>&1)
 }
 
-# scripts/check-secrets.sh passes clean content; blocks secrets without printing
-# them, force-added ignored files, and personal details; honors the allow marker
-# and !exceptions; and checks committed files with --all. The fake secrets are
+# scripts/check-secrets.sh passes clean content; blocks secrets without printing them, force-added ignored files, and
+# personal details; honors the allow marker and !exceptions; and checks committed files with --all. The fake secrets are
 # assembled at run time, so this file never contains one.
 check_secret_scan() {
     local home repo output status aws aws_secret github key expected
@@ -549,19 +686,17 @@ check_secret_scan() {
     pass "secret scan accepts a file with a !exception in .gitignore"
 }
 
-# run_hook HOME REPO [VAR=value...] prints the output of .githooks/pre-commit run
-# in REPO with HOME, HOME/bin first on PATH, and the variables, ignoring the real
-# global Git config, and returns its status.
+# run_hook HOME REPO [VAR=value...] prints the output of .githooks/pre-commit run in REPO with HOME, HOME/bin first on
+# PATH, and the variables, ignoring the real global Git config, and returns its status.
 run_hook() {
     (cd "$2" && env -i HOME="$1" PATH="$1/bin:$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         "${@:3}" "$BASH" .githooks/pre-commit 2>&1)
 }
 
-# .githooks/pre-commit checks the staged content, not the working tree: it passes
-# clean files, blocks a secret and a syntax error (also in a file found only by
-# its shebang), and blocks shellcheck warnings when shellcheck is installed. It
-# runs pre-commit, a stub here, with that file's ShellCheck hook added to SKIP,
-# blocks the commit when pre-commit fails, and skips it when it is not installed.
+# .githooks/pre-commit checks the staged content, not the working tree: it passes clean files, blocks a secret and a
+# syntax error (also in a file found only by its shebang), and blocks shellcheck warnings when shellcheck is installed.
+# It runs pre-commit, a stub here, with that file's ShellCheck hook added to SKIP, blocks the commit when pre-commit
+# fails, and skips it when it is not installed.
 check_pre_commit_hook() {
     local home repo output status token
     if ! command -v git >/dev/null; then
@@ -649,9 +784,8 @@ SCRIPT
     fi
 }
 
-# run_installer HOME STUBS SCRIPT [VAR=value...] [-- ARG...] prints the output of an
-# install script run with HOME, the stub curl first on PATH, and LOG in HOME, and
-# returns its status.
+# run_installer HOME STUBS SCRIPT [VAR=value...] [-- ARG...] prints the output of an install script run with HOME, the
+# stub curl first on PATH, and LOG in HOME, and returns its status.
 run_installer() {
     local home=$1 stubs=$2 script=$3
     local -a vars=()
@@ -665,17 +799,13 @@ run_installer() {
         "$BASH" "$REPO/home/.local/share/helpers/sh/$script" "$@" 2>&1
 }
 
-# The install helpers ignore ~/.curlrc, download to a file before running
-# anything, stop on a failed download, and put files where they say.
-# install-oh-my-posh.sh installs the binary for this CPU from the latest release
-# or the version given, only when its SHA-256 matches the release's
-# checksums.txt, replaces it with a rename, leaves a matching binary alone, and
-# refuses an unknown CPU, a bad version, or a missing tool before downloading.
-# install-dotnet.sh refuses a download that is not a script, turns its optional
-# first argument into --channel or --version, and rejects an unknown one, or one
-# given with --channel or --version, before downloading. A stub curl serves fake
-# files and logs each URL, and a stub uname names the CPU, so nothing is
-# downloaded.
+# The install helpers ignore ~/.curlrc, download to a file before running anything, stop on a failed download, and put
+# files where they say. install-oh-my-posh.sh installs the binary for this CPU from the latest release or the version
+# given, only when its SHA-256 matches the release's checksums.txt, replaces it with a rename, leaves a matching binary
+# alone, and refuses an unknown CPU, a bad version, or a missing tool before downloading. install-dotnet.sh refuses a
+# download that is not a script, turns its optional first argument into --channel or --version, and rejects an unknown
+# one, or one given with --channel or --version, before downloading. A stub curl serves fake files and logs each URL,
+# and a stub uname names the CPU, so nothing is downloaded.
 check_install_scripts() {
     local home stubs status output pair fake_sum
     home=$(new_home)
@@ -683,8 +813,8 @@ check_install_scripts() {
     mkdir "$stubs"
     cat >"$stubs/curl" <<'STUB'
 #!/usr/bin/env bash
-# Logs the URL to ~/curl.log and copies $CURL_CHECKSUMS (for a checksums.txt
-# URL) or $CURL_SOURCE to the --output file, or fails like `curl --fail` on a
+# Logs the URL to ~/curl.log and copies $CURL_CHECKSUMS (for a checksums.txt URL) or $CURL_SOURCE to the --output file,
+# or fails like `curl --fail` on a
 # 404. --disable must come first, so the user's ~/.curlrc cannot change it.
 if [[ ${1-} != --disable ]]; then echo 'curl: called without --disable first' >&2; exit 2; fi
 out='' url=''
@@ -822,10 +952,293 @@ STUB
     pass "install-dotnet.sh rejects an unknown release, or one with --channel or --version, before downloading"
 }
 
-# run_vscode_installer HOME PACKAGER [VAR=value...] [-- ARG...] prints the
-# output of install-vscode.sh run with HOME, the stubs, the package manager stub
-# PACKAGER (dnf, apt-get, or none), and the core tools it needs on PATH, LOG and
-# its system root in HOME, and returns its status.
+# list_stubs DIR writes stand-ins into DIR for the list installers: code, dnf, rpm, apt-get, dpkg-query, and sudo. They
+# keep what is installed in $HOME/installed, one name per line, and log each install in $HOME/log. BROKEN names one that
+# never installs, and sudo runs its command only with SUDO=allow.
+list_stubs() {
+    local dir=$1 tool
+    mkdir -p "$dir/code" "$dir/dnf" "$dir/apt"
+    cat >"$dir/code/code" <<'SH'
+#!/bin/sh
+[ "$1" != --list-extensions ] || { cat "$HOME/installed"; exit 0; }
+echo "code $*" >>"$HOME/log"
+status=0
+while [ $# -gt 0 ]; do
+    if [ "$2" = "${BROKEN-}" ]; then echo "Extension '$2' not found."; status=1
+    elif [ "$1" = --uninstall-extension ]; then
+        grep -vixF -- "$2" "$HOME/installed" >"$HOME/left"
+        cat "$HOME/left" >"$HOME/installed"
+    elif [ "$2" = "${BUILT_IN-}" ]; then echo "Extension '$2' v1.0.0 is already installed. Use '--force' option to update."
+    else echo "$2" >>"$HOME/installed"; fi
+    shift 2
+done
+exit "$status"
+SH
+    cat >"$dir/dnf/dnf" <<'SH'
+#!/bin/sh
+echo "${0##*/} $*" >>"$HOME/log"
+[ "$1" = install ] || exit 0
+for name in "$@"; do
+    case $name in -* | install | "${BROKEN-}") ;; *) echo "$name" >>"$HOME/installed" ;; esac
+done
+SH
+    cp "$dir/dnf/dnf" "$dir/apt/apt-get"
+    cat >"$dir/dnf/rpm" <<'SH'
+#!/bin/sh
+for name in "$@"; do :; done
+grep -qxF -- "$name" "$HOME/installed"
+SH
+    cat >"$dir/apt/dpkg-query" <<'SH'
+#!/bin/sh
+grep -qxF -- "$3" "$HOME/installed" && printf 'install ok installed'
+SH
+    for tool in dnf apt; do
+        cat >"$dir/$tool/sudo" <<'SH'
+#!/bin/sh
+[ "${SUDO-}" = allow ] || exit 1
+[ "$1" != -n ] || shift
+exec "$@"
+SH
+    done
+    chmod +x "$dir"/*/*
+}
+
+# expect_list NAME STATUS OUTPUT LOG HELPER STUBS [VAR=value...] [-- ARG...] Runs HELPER with STUBS first on PATH, in
+# LIST_HOME, and requires its exit status, output that matches the pattern OUTPUT, and exactly LOG in the log, which it
+# then empties.
+expect_list() {
+    local name=$1 want=$2 pattern=$3 log=$4 helper=$5 stubs=$6 output status=0
+    local -a vars=()
+    shift 6
+    while [[ $# -gt 0 && $1 != -- ]]; do
+        vars+=("$1")
+        shift
+    done
+    [[ $# -eq 0 ]] || shift
+    : >"$LIST_HOME/log"
+    output=$(env -i HOME="$LIST_HOME" PATH="$stubs:$TEST_ROOT/base" ${vars[@]+"${vars[@]}"} \
+        "$BASH" "$REPO/home/.local/share/helpers/sh/$helper" "$@" 2>&1 </dev/null) || status=$?
+    # shellcheck disable=SC2053 # OUTPUT is a pattern on purpose
+    [[ $status -eq $want && $output == $pattern && $(<"$LIST_HOME/log") == "$log" ]] ||
+        fail "$helper, $name" "exit status $status: $output; log: $(<"$LIST_HOME/log")"
+}
+
+# install-vscode.sh, for extensions, and install-packages.sh install only what their list names that is missing, in one
+# run, and report what did not install; a bad line, a missing tool, or sudo refused changes nothing. The lists this
+# repository ships parse.
+check_list_installers() {
+    local stubs="$TEST_ROOT/lists" list helper tool
+    list_stubs "$stubs"
+    # The base system's commands alone, so no real code, dnf, or apt-get is found.
+    mkdir "$TEST_ROOT/base"
+    for tool in cat env grep sh true; do
+        ln -s "$(type -P "$tool")" "$TEST_ROOT/base/$tool"
+    done
+    LIST_HOME=$(new_home)
+    list="$LIST_HOME/list"
+
+    helper=install-vscode.sh
+    printf 'Example.One\n' >"$LIST_HOME/installed"
+    printf '# a comment\n\nexample.one\nexample.two  # after an ID\nexample.three' >"$list"
+    expect_list 'dry run' 0 '*Would install: example.two example.three' '' "$helper" "$stubs/code" -- --dry-run "$list"
+    expect_list 'one fails' 1 "*Extension 'example.two' not found.*not installed: example.two; *remove it from $list" \
+        'code --install-extension example.two --install-extension example.three' \
+        "$helper" "$stubs/code" BROKEN=example.two -- "$list"
+    expect_list 'missing only' 0 '*Installed every missing extension.' \
+        'code --install-extension example.two' "$helper" "$stubs/code" -- "$list"
+    expect_list 'all installed' 0 '*Every listed extension is installed.' '' "$helper" "$stubs/code" -- "$list"
+    expect_list 'no VS Code' 0 'Would install VS Code, then the extensions' '' "$helper" "$stubs/none" -- --dry-run "$list"
+    expect_list 'no extensions' 0 'VS Code is already installed: *' '' "$helper" "$stubs/code" -- --no-extensions
+    expect_list 'no list' 1 '*is missing*' '' "$helper" "$stubs/code"
+    expect_list 'usage' 2 '*unexpected argument*' '' "$helper" "$stubs/code" -- "$list" extra
+    printf 'example.four\n' >"$list"
+    expect_list 'built in' 0 '*Installed every missing extension.' 'code --install-extension example.four' \
+        "$helper" "$stubs/code" BUILT_IN=example.four -- "$list"
+    printf 'Keep.Me\nExample.Old\n' >"$LIST_HOME/installed"
+    printf 'example.old  # what replaces it\nexample.gone\n' >"$list"
+    expect_list 'remove, dry run' 0 'Would remove: Example.Old' '' "$helper" "$stubs/code" -- --remove --dry-run "$list"
+    expect_list 'remove fails' 1 '*not removed: Example.Old; *' 'code --uninstall-extension Example.Old' \
+        "$helper" "$stubs/code" BROKEN=Example.Old -- --remove "$list"
+    expect_list 'remove' 0 '*Removed every replaced extension.' 'code --uninstall-extension Example.Old' \
+        "$helper" "$stubs/code" -- --remove "$list"
+    [[ $(<"$LIST_HOME/installed") == Keep.Me ]] || fail "$helper --remove" "left: $(<"$LIST_HOME/installed")"
+    expect_list 'shipped replaced' 0 'No replaced extension is installed.' '' \
+        "$helper" "$stubs/code" -- --remove "$REPO/home/.config/vscode/extensions-replaced.txt"
+    expect_list 'remove, no VS Code' 0 'VS Code is not installed; nothing to remove.' '' "$helper" "$stubs/none" -- --remove "$list"
+    expect_list 'remove, usage' 2 '*not both*' '' "$helper" "$stubs/code" -- --remove --no-extensions
+    printf 'example.one example.two\n' >"$list"
+    expect_list 'two on a line' 1 '*names example.one example.two, which is not*' '' "$helper" "$stubs/code" -- "$list"
+    printf 'not-an-id\n' >"$list"
+    expect_list 'bad ID' 1 '*not an extension ID*' '' "$helper" "$stubs/code" -- "$list"
+    for list in extensions.txt extensions-ai.txt extensions-additional.txt extensions-devtools.txt; do
+        expect_list "shipped $list" 0 '*Would install: *' '' "$helper" "$stubs/code" -- --dry-run "$REPO/home/.config/vscode/$list"
+    done
+    list=$(grep -hv '^#' "$REPO"/home/.config/vscode/extensions* | sort -f | uniq -di)
+    [[ -z $list ]] || fail "VS Code extensions" "listed twice: $list"
+    list="$LIST_HOME/list"
+    pass "install-vscode.sh installs only missing extensions, in one run, and reports failures"
+
+    if [[ $EUID -eq 0 ]]; then
+        skip "install-packages.sh" "the checks run as root, which needs no sudo"
+        return
+    fi
+    helper=install-packages.sh
+    printf 'one\n' >"$LIST_HOME/installed"
+    printf '# a comment\n\none\ntwo  # after a name\napt:three\ndnf:Three\n' >"$list"
+    expect_list 'dnf dry run' 0 'Would install with dnf: two Three' '' "$helper" "$stubs/dnf" -- --dry-run "$list"
+    expect_list 'sudo refused' 1 '*needs sudo*' '' "$helper" "$stubs/dnf" -- "$list"
+    expect_list 'one fails' 1 "*Three is not installed; *remove it from $list" 'dnf install -y two Three' "$helper" "$stubs/dnf" \
+        SUDO=allow BROKEN=Three -- "$list"
+    expect_list 'dnf' 0 'Installed with dnf: Three' 'dnf install -y Three' "$helper" "$stubs/dnf" SUDO=allow -- "$list"
+    expect_list 'apt' 0 'Installed with apt: three' \
+        $'apt-get update -qq\napt-get install -y -qq --no-install-recommends three' "$helper" "$stubs/apt" SUDO=allow -- "$list"
+    expect_list 'all installed' 0 'Every listed package is installed.' '' "$helper" "$stubs/apt" -- "$list"
+    expect_list 'no package manager' 1 '*no dnf or apt-get*' '' "$helper" "$stubs/none" -- "$list"
+    expect_list 'usage' 2 '*unexpected argument*' '' "$helper" "$stubs/dnf" -- --bogus
+    printf 'one two\n' >"$list"
+    expect_list 'two on a line' 1 '*names one two, which is not*' '' "$helper" "$stubs/dnf" -- "$list"
+    printf 'Make!\n' >"$list"
+    expect_list 'bad name' 1 '*not a package name*' '' "$helper" "$stubs/dnf" -- "$list"
+    for tool in dnf apt; do
+        expect_list "shipped list, $tool" 0 "Would install with $tool: *" '' "$helper" "$stubs/$tool" -- \
+            --dry-run "$REPO/home/.config/dotfiles/packages.txt"
+    done
+    pass "install-packages.sh installs only missing packages, with dnf or apt, and only when sudo can run"
+}
+
+# init-vscode.sh creates settings.json and keybindings.json, or adds what each lacks at its start, keeping what is
+# there, your values included, and a backup; a second run and --dry-run change nothing. It covers every VS Code in use
+# and their profiles, and a file it cannot read is left alone without stopping the rest.
+check_vscode_settings() {
+    local home dir helper output status old
+    local copy=workbench.action.terminal.copyAndClearSelection paste=workbench.action.terminal.paste
+    helper="$REPO/home/.local/share/helpers/sh/init-vscode.sh"
+    home=$(new_home)
+    dir="$home/.config/Code/User"
+    output=$(env -u XDG_CONFIG_HOME HOME="$home" "$BASH" "$helper" --dry-run 2>&1) || fail "init-vscode.sh --dry-run" "$output"
+    [[ $output == 'Would add to '* && -z $(ls -A "$home") ]] || fail "init-vscode.sh --dry-run" "$output"
+    output=$(env -u XDG_CONFIG_HOME HOME="$home" "$BASH" "$helper" 2>&1) || fail "init-vscode.sh" "$output"
+    [[ $(<"$dir/settings.json") == '{
+    "telemetry.telemetryLevel": "off",
+    "extensions.ignoreRecommendations": true,
+    "extensions.showRecommendationsOnlyOnDemand": true,
+    "workbench.remoteIndicator.showExtensionRecommendations": false,
+    "python.terminal.shellIntegration.enabled": false,
+    "editor.rulers": [120],
+    "prettier.printWidth": 120
+}' && $(<"$dir/keybindings.json") == '[
+    { "key": "ctrl+c", "command": "'"$copy"'",
+      "when": "terminalFocus && terminalTextSelected || terminalTextSelectedInFocused" },
+    { "key": "ctrl+v", "command": "'"$paste"'", "when": "terminalFocus" }
+]' ]] || fail "init-vscode.sh, new files" "$output: $(cat "$dir"/*.json)"
+    output=$(env -u XDG_CONFIG_HOME HOME="$home" "$BASH" "$helper" 2>&1) || fail "init-vscode.sh, again" "$output"
+    [[ $output == 'Already set: '*'Already set: '* && -z $(find "$dir" -name '*.bak.*') ]] || fail "init-vscode.sh, again" "$output"
+
+    old='// Mine
+{
+    "editor.fontSize": 14,
+    "extensions.ignoreRecommendations": false
+}'
+    printf '%s\n' "$old" >"$dir/settings.json"
+    printf '[]\n' >"$dir/keybindings.json"
+    output=$(env -u XDG_CONFIG_HOME HOME="$home" "$BASH" "$helper" 2>&1) || fail "init-vscode.sh, existing files" "$output"
+    [[ $(<"$dir/settings.json") == '// Mine
+{
+    "telemetry.telemetryLevel": "off",
+    "extensions.showRecommendationsOnlyOnDemand": true,
+    "workbench.remoteIndicator.showExtensionRecommendations": false,
+    "python.terminal.shellIntegration.enabled": false,
+    "editor.rulers": [120],
+    "prettier.printWidth": 120,
+    "editor.fontSize": 14,
+    "extensions.ignoreRecommendations": false
+}' && $(cat "$dir"/settings.json.bak.*) == "$old" && $(<"$dir/keybindings.json") == *"\"$paste\""* ]] ||
+        fail "init-vscode.sh, existing files" "$output: $(<"$dir/settings.json")"
+
+    home=$(new_home)
+    dir="$home/.config/Code - Insiders/User"
+    mkdir -p "$dir/profiles/1a2b" "$dir/profiles/builtin" "$home/.var/app/com.visualstudio.code/config/Code/User"
+    printf '{}\n' >"$dir/profiles/1a2b/settings.json"
+    printf '{ "inline": 1 }\n' >"$dir/settings.json"
+    status=0
+    output=$(env -u XDG_CONFIG_HOME HOME="$home" "$BASH" "$helper" 2>&1) || status=$?
+    [[ $status -eq 1 && $output == *'Code - Insiders/User/settings.json has no line holding only {; add these yourself'* &&
+        $(<"$dir/settings.json") == '{ "inline": 1 }' && ! -e $dir/profiles/builtin/settings.json ]] ||
+        fail "init-vscode.sh, every VS Code" "exit status $status: $output"
+    for dir in "$dir/profiles/1a2b" "$home/.var/app/com.visualstudio.code/config/Code/User"; do
+        [[ $(<"$dir/settings.json") == *ignoreRecommendations* && $(<"$dir/keybindings.json") == *"\"$copy\""* ]] ||
+            fail "init-vscode.sh, every VS Code" "$dir is not set: $output"
+    done
+    status=0
+    output=$("$BASH" "$helper" extra 2>&1) || status=$?
+    [[ $status -eq 2 ]] || fail "init-vscode.sh, usage" "exit status $status: $output"
+    pass "init-vscode.sh hides recommendations and sets the terminal keys once, keeping your settings and a backup"
+}
+
+# install-font.sh installs the MesloLGL faces from a release whose archive matches its checksum, once, and nothing
+# otherwise; FILEs are installed as they are. The curl stub copies the file a URL names from CURL_FILES.
+check_font_installer() {
+    local home helper="$REPO/home/.local/share/helpers/sh/install-font.sh" fonts release output status name
+    if ! command -v xz >/dev/null; then
+        skip "install-font.sh" "xz is not installed"
+        return
+    fi
+    home=$(new_home)
+    fonts="$home/.local/share/fonts"
+    release="$home/release"
+    mkdir -p "$home/bin" "$release/tree"
+    cat >"$home/bin/curl" <<'SH'
+#!/bin/sh
+while [ $# -gt 1 ]; do
+    [ "$1" != --output ] || out=$2
+    shift
+done
+cp "$CURL_FILES/${1##*/}" "$out"
+SH
+    chmod +x "$home/bin/curl"
+    for name in MesloLGLNerdFont-Regular MesloLGLNerdFontMono-Bold MesloLGSNerdFont-Regular; do
+        printf '%s' "$name" >"$release/tree/$name.ttf"
+    done
+    tar -cJf "$release/Meslo.tar.xz" -C "$release/tree" MesloLGLNerdFont-Regular.ttf MesloLGLNerdFontMono-Bold.ttf MesloLGSNerdFont-Regular.ttf
+
+    printf '%064d  Meslo.tar.xz\n' 1 >"$release/SHA-256.txt"
+    status=0
+    output=$(run_font_installer "$home" "$helper") || status=$?
+    [[ $status -eq 1 && $output == *'does not match its checksum'* && ! -e $fonts ]] ||
+        fail "install-font.sh, bad checksum" "exit status $status: $output"
+
+    name=$(sha256sum <"$release/Meslo.tar.xz")
+    printf '%064d  Hack.tar.xz\n%s  Meslo.tar.xz\n' 1 "${name%% *}" >"$release/SHA-256.txt"
+    output=$(run_font_installer "$home" "$helper" --dry-run) || fail "install-font.sh --dry-run" "$output"
+    [[ $output == 'Would install the Meslo Nerd Font into '* && ! -e $fonts ]] || fail "install-font.sh --dry-run" "$output"
+    output=$(run_font_installer "$home" "$helper") || fail "install-font.sh" "$output"
+    [[ $(cd "$fonts" && find . -type f | sort | tr '\n' ' ') == './meslolgl-nerd-font/MesloLGLNerdFont-Regular.ttf ./meslolgl-nerd-font/MesloLGLNerdFontMono-Bold.ttf ' ]] ||
+        fail "install-font.sh" "$output"
+    rm "$release/Meslo.tar.xz"
+    output=$(run_font_installer "$home" "$helper") || fail "install-font.sh, again" "$output"
+    [[ $output == *'already installed'* ]] || fail "install-font.sh, again" "$output"
+
+    printf mine >"$home/My Font.otf"
+    output=$(run_font_installer "$home" "$helper" "$home/My Font.otf") || fail "install-font.sh FILE" "$output"
+    [[ $(<"$fonts/My Font.otf") == mine ]] || fail "install-font.sh FILE" "$output"
+    for name in "$home/none.ttf:1:does not exist" 'notes.txt:2:not a .ttf' '--bogus:2:unexpected argument'; do
+        status=0
+        output=$(run_font_installer "$home" "$helper" "${name%%:*}") || status=$?
+        [[ $name == *":$status:"* && $output == *"${name##*:}"* ]] || fail "install-font.sh ${name%%:*}" "exit status $status: $output"
+    done
+    pass "install-font.sh installs the checked Meslo Nerd Font once, or the files given"
+}
+
+# run_font_installer HOME HELPER [ARG...] runs HELPER with the curl stub in HOME.
+run_font_installer() {
+    local home=$1 helper=$2
+    shift 2
+    env -u XDG_DATA_HOME HOME="$home" PATH="$home/bin:$PATH" CURL_FILES="$home/release" "$BASH" "$helper" "$@" 2>&1
+}
+
+# run_vscode_installer HOME PACKAGER [VAR=value...] [-- ARG...] prints the output of install-vscode.sh run with HOME,
+# the stubs, the package manager stub PACKAGER (dnf, apt-get, or none), and the core tools it needs on PATH, LOG and its
+# system root in HOME, and returns its status.
 run_vscode_installer() {
     local home=$1 packager=$2 stubs="$TEST_ROOT/vscode"
     local -a vars=()
@@ -837,16 +1250,14 @@ run_vscode_installer() {
     [[ ${1-} != -- ]] || shift
     env -i HOME="$home" PATH="$home/bin:$stubs/$packager:$stubs/common:$stubs/core" LOG="$home/log" \
         INSTALL_VSCODE_ROOT="$home/root" ${vars[@]+"${vars[@]}"} \
-        "$BASH" "$REPO/home/.local/share/helpers/sh/install-vscode.sh" "$@" 2>&1
+        "$BASH" "$REPO/home/.local/share/helpers/sh/install-vscode.sh" --no-extensions "$@" 2>&1
 }
 
-# install-vscode.sh adds Microsoft's repository and key only when no repository
-# file is there, runs only the system changes with sudo, installs code with dnf
-# or apt, and succeeds only when code runs afterward. It does nothing when code
-# is on PATH, and stops on a key that fails to download or is not a PGP key, on
-# a system with neither dnf nor apt-get, and on extra arguments. A stub sudo
-# logs each command and runs only `install`, into a test root; installing the
-# package puts a stub code on PATH unless NO_CODE is set.
+# install-vscode.sh adds Microsoft's repository and key only when no repository file is there, runs only the system
+# changes with sudo, installs code with dnf or apt, and succeeds only when code runs afterward. It does nothing when
+# code is on PATH, and stops on a key that fails to download or is not a PGP key, on a system with neither dnf nor
+# apt-get, and on extra arguments. A stub sudo logs each command and runs only `install`, into a test root; installing
+# the package puts a stub code on PATH unless NO_CODE is set.
 check_vscode_installer() {
     local stubs="$TEST_ROOT/vscode" home status output tool log key
     mkdir -p "$stubs/common" "$stubs/core" "$stubs/dnf" "$stubs/apt-get" "$stubs/none"
@@ -961,14 +1372,13 @@ Signed-By: /usr/share/keyrings/microsoft-vscode.asc' ]]; then
     [[ $status -eq 1 && $output == *'no dnf or apt-get'* && ! -e $home/log ]] ||
         fail "install-vscode.sh, no package manager" "exit status $status: $output"
     status=0
-    output=$(run_vscode_installer "$home" dnf -- extra) || status=$?
+    output=$(run_vscode_installer "$home" dnf -- --bogus) || status=$?
     [[ $status -eq 2 && ! -e $home/log ]] || fail "install-vscode.sh, usage" "exit status $status: $output"
     pass "install-vscode.sh stops on a bad or missing key, no package manager, no code afterward, or extra arguments"
 }
 
-# run_go_installer HOME [VAR=value...] [-- ARG...] prints the output of
-# install-go.sh run with HOME, the stub curl and uname, and the core tools it
-# needs on PATH, and returns its status.
+# run_go_installer HOME [VAR=value...] [-- ARG...] prints the output of install-go.sh run with HOME, the stub curl and
+# uname, and the core tools it needs on PATH, and returns its status.
 run_go_installer() {
     local home=$1 stubs="$TEST_ROOT/go"
     local -a vars=()
@@ -982,8 +1392,8 @@ run_go_installer() {
         ${vars[@]+"${vars[@]}"} "$BASH" "$REPO/home/.local/share/helpers/sh/install-go.sh" "$@" 2>&1
 }
 
-# go_archive DIR VERSION writes DIR/VERSION.linux-amd64.tar.gz, a fake toolchain
-# whose go prints VERSION for `go env GOVERSION`, and prints its SHA-256.
+# go_archive DIR VERSION writes DIR/VERSION.linux-amd64.tar.gz, a fake toolchain whose go prints VERSION for `go env
+# GOVERSION`, and prints its SHA-256.
 go_archive() {
     local dir=$1 version=$2 sum
     rm -rf "$dir/tree"
@@ -997,21 +1407,22 @@ go_archive() {
     printf '%s\n' "${sum%% *}"
 }
 
-# go_release VERSION SUM prints a release entry for go.dev's JSON list, with a
-# source file and a linux-amd64 archive, formatted as go.dev formats it.
+# go_release VERSION SUM prints a release entry for go.dev's JSON list, with a source file and a linux-amd64 archive,
+# formatted as go.dev formats it.
 go_release() {
     printf ' {\n  "version": "%s",\n  "stable": true,\n  "files": [\n' "$1"
     printf '   {\n    "filename": "%s.src.tar.gz",\n    "version": "%s",\n    "sha256": "%064d",\n    "kind": "source"\n   },\n' "$1" "$1" 0
     printf '   {\n    "filename": "%s.linux-amd64.tar.gz",\n    "os": "linux",\n    "arch": "amd64",\n    "version": "%s",\n    "sha256": "%s",\n    "kind": "archive"\n   }\n  ]\n }' "$1" "$1" "$2"
 }
 
-# install-go.sh installs the newest patch of the release one behind the latest,
-# the latest with --latest, or the version given (found in the full list), only
-# when its SHA-256 matches go.dev's list, swaps it in beside the old one, links
-# go and gofmt into ~/.local/bin, and leaves a toolchain at that version alone.
-# It refuses a wrong checksum, a version the list lacks, an install directory
-# that is not a Go toolchain, a bad argument, an unknown CPU, or a missing tool,
-# changing nothing, and leaves a go in ~/.local/bin that is not its link alone.
+# install-go.sh installs the newest patch of the release one behind the latest, the latest with --latest, or the version
+# given (found in the full list), only when its SHA-256 matches go.dev's list, swaps it in beside the old one, links go
+# and gofmt into ~/.local/bin, and leaves a toolchain at that version alone. It refuses a wrong checksum, a version the
+# list lacks, an install directory that is not a Go toolchain, a bad argument, an unknown CPU, or a missing tool,
+# changing nothing, and leaves a go in ~/.local/bin that is not its link alone. It keeps a newer toolchain unless a
+# version is named, reads versions with
+# GOTOOLCHAIN=local, picks stable releases by number from a list in any order
+# or layout, and changes nothing with --dry-run.
 # A stub curl serves the list and the archives and logs each URL.
 check_go_installer() {
     local stubs="$TEST_ROOT/go" home status output tool latest previous patched older pair
@@ -1119,12 +1530,61 @@ STUB
         [[ $status -eq $(cut -d'|' -f2 <<<"$pair") && $output == *"${pair##*|}"* && ! -e $home/curl.log ]] ||
             fail "install-go.sh, ${pair%%|*}" "exit status $status: $output"
     done
+    status=0
+    output=$(run_go_installer "$home" -- --latest 1.25.0) || status=$?
+    [[ $status -eq 2 && $output == *'not both'* && ! -e $home/curl.log ]] ||
+        fail "install-go.sh --latest 1.25.0" "exit status $status: $output"
     pass "install-go.sh refuses a bad argument, an unknown CPU, or a missing tool before downloading"
+
+    # A newer toolchain, as --latest installs, stays on a plain run.
+    home=$(new_home)
+    status=0
+    output=$(run_go_installer "$home" -- --latest) || status=$?
+    [[ $status -eq 0 && $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 ]] ||
+        fail "install-go.sh --latest, new home" "exit status $status: $output"
+    status=0
+    output=$(run_go_installer "$home") || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 in '*' is newer than go1.26.10; left alone'* &&
+        $(head -n 1 "$home/.local/share/go/VERSION") == go1.27.3 && $(grep -c 'tar.gz' "$home/curl.log") -eq 1 ]] ||
+        fail "install-go.sh, newer installed" "exit status $status: $output"
+    pass "install-go.sh leaves a newer toolchain alone unless a version is named"
+
+    # Versions are read with GOTOOLCHAIN=local: this go reports another version without it, as one switched by a go.mod
+    # asking for a newer toolchain would.
+    cat >"$home/.local/share/go/bin/go" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${GOTOOLCHAIN-} == local ]]; then echo go1.27.3; else echo go1.99.0; fi
+STUB
+    status=0
+    output=$(run_go_installer "$home" -- --latest) || status=$?
+    [[ $status -eq 0 && $output == *'go1.27.3 is already installed'* ]] ||
+        fail "install-go.sh, GOTOOLCHAIN" "exit status $status: $output"
+    pass "install-go.sh reads versions with GOTOOLCHAIN=local, so a go.mod cannot switch the toolchain"
+
+    # --dry-run changes nothing. Releases count by version number and only when stable, wherever they are in the list,
+    # and the list may be on one line.
+    home=$(new_home)
+    status=0
+    output=$(run_go_installer "$home" -- --dry-run) || status=$?
+    [[ $status -eq 0 &&
+        $output == "Would install go1.26.10 from https://go.dev/dl/go1.26.10.linux-amd64.tar.gz into $home/.local/share/go." &&
+        ! -e $home/.local && $(<"$home/curl.log") == 'https://go.dev/dl/?mode=json' ]] ||
+        fail "install-go.sh --dry-run" "exit status $status: $output"
+    { printf '['; go_release go1.26.10 "$previous"; printf ','; go_release go1.28rc1 "$(printf '%064d' 2)"; printf ','
+        go_release go1.27.3 "$latest"; printf ']'; } | tr -d '\n' >"$stubs/mixed-releases.json"
+    status=0
+    output=$(run_go_installer "$home" CURL_LIST="$stubs/mixed-releases.json" -- --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.26.10 from '* ]] ||
+        fail "install-go.sh --dry-run, an unordered list on one line" "exit status $status: $output"
+    status=0
+    output=$(run_go_installer "$home" CURL_LIST="$stubs/mixed-releases.json" -- --latest --dry-run) || status=$?
+    [[ $status -eq 0 && $output == 'Would install go1.27.3 from '* && ! -e $home/.local ]] ||
+        fail "install-go.sh --latest --dry-run, an unordered list on one line" "exit status $status: $output"
+    pass "install-go.sh --dry-run changes nothing, and picks stable releases by number from any order or layout"
 }
 
-# run_uv_installer HOME [VAR=value...] [-- ARG...] prints the output of
-# install-uv.sh run with HOME, the stub curl and uname, and the core tools it
-# needs on PATH, and returns its status.
+# run_uv_installer HOME [VAR=value...] [-- ARG...] prints the output of install-uv.sh run with HOME, the stub curl and
+# uname, and the core tools it needs on PATH, and returns its status.
 run_uv_installer() {
     local home=$1 stubs="$TEST_ROOT/uv"
     local -a vars=()
@@ -1138,9 +1598,8 @@ run_uv_installer() {
         ${vars[@]+"${vars[@]}"} "$BASH" "$REPO/home/.local/share/helpers/sh/install-uv.sh" "$@" 2>&1
 }
 
-# uv_release DIR VERSION [REPORTED] writes DIR/VERSION/uv-x86_64-unknown-linux-gnu.tar.gz,
-# a fake release whose uv and uvx print REPORTED (VERSION by default) for
-# --version and log other calls, with its .sha256 file beside it.
+# uv_release DIR VERSION [REPORTED] writes DIR/VERSION/uv-x86_64-unknown-linux-gnu.tar.gz, a fake release whose uv and
+# uvx print REPORTED (VERSION by default) for --version and log other calls, with its .sha256 file beside it.
 uv_release() {
     local dir=$1/$2 reported=${3:-$2} name=uv-x86_64-unknown-linux-gnu sum tool
     rm -rf "$dir"
@@ -1157,14 +1616,12 @@ uv_release() {
     rm -rf "$dir/tree"
 }
 
-# install-uv.sh installs uv and uvx from the latest release, named by the GitHub
-# API, or the version given, only when the archive's SHA-256 matches its .sha256
-# file and the unpacked uv reports that version, replaces each with a rename,
-# and leaves a uv already at that version alone without downloading the archive.
-# It refuses a wrong or missing checksum, a release that does not exist, an
-# archive whose uv reports another version, an unknown CPU, a bad version, or a
-# missing tool, changing nothing. A stub curl serves the API's answer, the
-# archives, and their checksums from a directory per version and logs each URL.
+# install-uv.sh installs uv and uvx from the latest release, named by the GitHub API, or the version given, only when
+# the archive's SHA-256 matches its .sha256 file and the unpacked uv reports that version, replaces each with a rename,
+# and leaves a uv already at that version alone without downloading the archive. It refuses a wrong or missing checksum,
+# a release that does not exist, an archive whose uv reports another version, an unknown CPU, a bad version, or a
+# missing tool, changing nothing. A stub curl serves the API's answer, the archives, and their checksums from a
+# directory per version and logs each URL.
 check_uv_installer() {
     local stubs="$TEST_ROOT/uv" home status output tool pair name=uv-x86_64-unknown-linux-gnu
     mkdir -p "$stubs/bin" "$stubs/core" "$stubs/releases"
@@ -1253,20 +1710,18 @@ STUB
     pass "install-uv.sh refuses an unknown CPU, a bad version, or a missing tool before downloading"
 }
 
-# run_init_local HOME [ARG...] prints the output of init-local.sh run with HOME in
-# an empty environment holding only the core utilities, and returns its status.
+# run_init_local HOME [ARG...] prints the output of init-local.sh run with HOME in an empty environment holding only the
+# core utilities, and returns its status.
 run_init_local() {
     local home=$1
     shift
     env -i HOME="$home" PATH=/usr/bin:/bin "$BASH" "$REPO/home/.local/share/helpers/sh/init-local.sh" "$@" 2>&1
 }
 
-# init-local.sh creates ~/.bashrc.d/local.sh, readable only by you and holding
-# only comments, so it changes nothing until a line is uncommented. Each example,
-# uncommented, runs silently, adds its PATH entry once however often the file
-# runs, and passes ShellCheck. An existing file is left alone unless --force
-# moves it to a backup first; a symlinked ~/.bashrc.d is never written through;
-# --dry-run creates nothing, and an unknown argument is a usage error.
+# init-local.sh creates ~/.bashrc.d/local.sh, readable only by you and holding only comments, so it changes nothing
+# until a line is uncommented. Each example, uncommented, runs silently, adds its PATH entry once however often the file
+# runs, and passes ShellCheck. An existing file is left alone unless --force moves it to a backup first; a symlinked
+# ~/.bashrc.d is never written through; --dry-run creates nothing, and an unknown argument is a usage error.
 check_init_local() {
     local home other file output status examples
     local -a backups
@@ -1335,10 +1790,9 @@ BASH
     pass "init-local.sh keeps an existing file unless --force backs it up, and never writes through a symlink"
 }
 
-# run_init_gitconfig HOME TOOLS [ARG...] prints the output of init-gitconfig.sh run
-# with HOME in an empty environment whose PATH holds only the stub directories
-# TOOLS and the core utilities it needs, so the gpg, gh, and glab installed here
-# never change the result, and returns its status.
+# run_init_gitconfig HOME TOOLS [ARG...] prints the output of init-gitconfig.sh run with HOME in an empty environment
+# whose PATH holds only the stub directories TOOLS and the core utilities it needs, so the gpg, gh, and glab installed
+# here never change the result, and returns its status.
 run_init_gitconfig() {
     local home=$1 tools=$2
     shift 2
@@ -1346,15 +1800,12 @@ run_init_gitconfig() {
         "$BASH" "$REPO/home/.local/share/helpers/sh/init-gitconfig.sh" "$@" 2>&1
 }
 
-# init-gitconfig.sh creates a starter ~/.gitconfig, after which `git config
-# --global` writes there instead of the linked ~/.config/git/config. The starter
-# sets nothing on a machine without a usable gpg secret key, gh, or glab, and
-# turns each on when it is ready, naming a tool by its path unless the path needs
-# quoting; gpg is never run without a GnuPG home. An existing ~/.gitconfig or a
-# symlink in its place is left unchanged unless --force moves it to an unused
-# backup name first. --dry-run changes nothing, and an unknown argument is a
-# usage error. Stubs stand in for gpg (listing the keys in HOME/keys), gh, glab,
-# and date (fixing the backup name).
+# init-gitconfig.sh creates a starter ~/.gitconfig, after which `git config --global` writes there instead of the linked
+# ~/.config/git/config. The starter sets nothing on a machine without a usable gpg secret key, gh, or glab, and turns
+# each on when it is ready, naming a tool by its path unless the path needs quoting; gpg is never run without a GnuPG
+# home. An existing ~/.gitconfig or a symlink in its place is left unchanged unless --force moves it to an unused backup
+# name first. --dry-run changes nothing, and an unknown argument is a usage error. Stubs stand in for gpg (listing the
+# keys in HOME/keys), gh, glab, and date (fixing the backup name).
 check_init_gitconfig() {
     local home other output status git dir cmd tools none spaced fixed expected backup
     if ! command -v git >/dev/null; then
@@ -1488,10 +1939,9 @@ credential.https://gitlab.com.helper=!$tools/glab auth git-credential"
     pass "init-gitconfig.sh --force moves the old file or symlink to an unused backup name, then writes a fresh starter"
 }
 
-# .bash_logout clears a virtual console as its outermost shell exits, with
-# clear_console when present, and leaves other terminals (pts), nested shells,
-# and systems without `tty` alone. It runs ~/.bash_logout.local when present.
-# The tty, clear, and clear_console stubs report what ran.
+# .bash_logout clears a virtual console as its outermost shell exits, with clear_console when present, and leaves other
+# terminals (pts), nested shells, and systems without `tty` alone. It runs ~/.bash_logout.local when present. The tty,
+# clear, and clear_console stubs report what ran.
 check_bash_logout() {
     local home
     home=$(new_home)
@@ -1522,8 +1972,8 @@ source "$1"
 BASH
 }
 
-# dotnet.sh puts a user install in ~/.dotnet first on PATH and its global tools
-# last, once each, and sets DOTNET_ROOT, even when sourced twice.
+# dotnet.sh puts a user install in ~/.dotnet first on PATH and its global tools last, once each, and sets DOTNET_ROOT,
+# even when sourced twice.
 check_dotnet_path() {
     local home
     home=$(new_home)
@@ -1540,21 +1990,18 @@ printf '%s %s' "$PATH" "$DOTNET_ROOT"
 BASH
 }
 
-# render_prompt THEME HOME DIR WIDTH prints the prompt that oh-my-posh renders
-# from the theme file THEME with HOME for the directory DIR at WIDTH columns,
-# without colors (--plain), and returns its status. env -i keeps out a live Oh My
+# render_prompt THEME HOME DIR WIDTH prints the prompt that oh-my-posh renders from the theme file THEME with HOME for
+# the directory DIR at WIDTH columns, without colors (--plain), and returns its status. env -i keeps out a live Oh My
 # Posh session, whose cached config would otherwise be rendered in place of --config.
 render_prompt() {
     env -i HOME="$2" PATH="$PATH" LANG=en_US.UTF-8 TERM=xterm-256color \
         oh-my-posh print primary --config "$1" --shell bash --plain --pwd "$3" --terminal-width "$4" 2>&1
 }
 
-# Every theme except jandedobbeleer, which stays identical to upstream, starts its
-# top line with the date and time on a 12-hour clock, preceded only by glyphs or
-# brackets, and shows the directory on that line; a theme with a right-aligned
-# part moves that part to a line of its own when the terminal is too narrow for
-# both. Runs when oh-my-posh is installed. A template error would print in place
-# of the time (with a stray % or none at all).
+# Every theme except jandedobbeleer, which stays identical to upstream, starts its top line with the date and time on a
+# 12-hour clock, preceded only by glyphs or brackets, and shows the directory on that line; a theme with a right-aligned
+# part moves that part to a line of its own when the terminal is too narrow for both. Runs when oh-my-posh is installed.
+# A template error would print in place of the time (with a stray % or none at all).
 check_prompt_themes() {
     local home dir theme name output status top
     local clock='^[^[:alnum:]]*[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} (AM|PM) [^ ]+ [0-9]{4}'
@@ -1585,11 +2032,10 @@ check_prompt_themes() {
     done
 }
 
-# oh-my-posh.sh uses the theme named by OHMYPOSH_THEME: bubblesextra by default,
-# another theme by name, or any theme file by path, and leaves the plain prompt
-# when the theme is missing. A value set in ~/.bashrc.d/local.sh applies, because
-# local.sh loads first. A stub oh-my-posh prints the theme it is given, and the
-# interactive-only guard is removed, because the sandbox shell is not interactive.
+# oh-my-posh.sh uses the theme named by OHMYPOSH_THEME: bubblesextra by default, another theme by name, or any theme
+# file by path, and leaves the plain prompt when the theme is missing. A value set in ~/.bashrc.d/local.sh applies,
+# because local.sh loads first. A stub oh-my-posh prints the theme it is given, and the interactive-only guard is
+# removed, because the sandbox shell is not interactive.
 check_theme_selection() {
     local home themes
     home=$(new_home)
@@ -1616,8 +2062,25 @@ source <("$2" -n '/^# User specific environment$/,$p' "$1")
 BASH
 }
 
-# .vimrc and tmux.conf load without errors, when vim and tmux are installed, and
-# .vimrc sets its ruler (colorcolumn) to column 120.
+# check_private_files requires .gitignore to keep each machine's own files, which can hold names, emails, and keys, out
+# of a commit when one is copied under home/.
+check_private_files() {
+    local repo path
+    if ! command -v git >/dev/null; then
+        skip "private files" "git is not installed"
+        return
+    fi
+    repo=$(new_home)
+    git init -q "$repo"
+    cp "$REPO/.gitignore" "$repo/.gitignore"
+    for path in home/.bashrc.d/local.sh home/.bash_logout.local home/.inputrc.local home/.gitconfig; do
+        git -C "$repo" check-ignore -q "$path" || fail "private files" ".gitignore does not ignore $path"
+    done
+    pass ".gitignore keeps each machine's own files out of commits"
+}
+
+# .vimrc and tmux.conf load without errors, when vim and tmux are installed, and .vimrc sets its ruler (colorcolumn) to
+# column 120.
 check_editor_configs() {
     local home output status
     home=$(new_home)
@@ -1633,9 +2096,8 @@ check_editor_configs() {
     fi
     if command -v tmux >/dev/null; then
         status=0
-        # A named server (-L) keeps the socket path short and apart from real sessions.
-        # tmux exits 0 even after an invalid option, printing only a message, so the
-        # output must be exactly the prefix that the file sets.
+        # A named server (-L) keeps the socket path short and apart from real sessions. tmux exits 0 even after an
+        # invalid option, printing only a message, so the output must be exactly the prefix that the file sets.
         output=$(tmux -L "dotfiles-check-$$" -f /dev/null start-server \; \
             source-file "$REPO/home/.config/tmux/tmux.conf" \; show-options -gv prefix \; \
             kill-server 2>&1) || status=$?
@@ -1647,11 +2109,10 @@ check_editor_configs() {
     fi
 }
 
-# tmux.conf sets the terminal title to start with "tmux", and turns a window's tab
-# red while any of its panes runs a privilege tool in the foreground, leaving
-# other tabs as tmux draws them. Copies of sleep named sudo and su stand in for
-# the tools: sudo in a window's only pane, su in a split pane that is not the
-# active one. Runs when tmux is installed.
+# tmux.conf sets the terminal title to start with "tmux", and turns a window's tab red while any of its panes runs a
+# privilege tool in the foreground, leaving other tabs as tmux draws them. Copies of bash named sudo and su stand in
+# for the tools: sudo in a window's only pane, su in a split pane that is not the active one. A copy of sleep would not
+# do: Ubuntu 26.04's coreutils are one program that acts on the name it runs as. Runs when tmux is installed.
 check_tmux_status() {
     local dir socket tool attempt tabs plain sudo_tab su_tab titles title
     if ! command -v tmux >/dev/null; then
@@ -1661,15 +2122,15 @@ check_tmux_status() {
     dir="$TEST_ROOT/tmux-tools"
     mkdir -p "$dir"
     for tool in sudo su; do
-        cp "$(command -v sleep)" "$dir/$tool"
+        cp "$(command -v bash)" "$dir/$tool"
     done
     # A named server (-L) keeps the test apart from real sessions.
     socket="dotfiles-check-tabs-$$"
     tmux -L "$socket" -f "$REPO/home/.config/tmux/tmux.conf" \
         new-session -d -s check -x 160 -y 40 "sleep 30" \; \
-        new-window -d -t check:2 "$dir/sudo 30" \; \
+        new-window -d -t check:2 "$dir/sudo -c 'read -r -t 30'" \; \
         new-window -d -t check:3 "sleep 30" \; \
-        split-window -d -t check:3 "$dir/su 30" ||
+        split-window -d -t check:3 "$dir/su -c 'read -r -t 30'" ||
         fail "tmux tabs" "could not start a tmux server"
     # The panes' programs start after tmux returns; wait until they run.
     for ((attempt = 0; attempt < 50; attempt++)); do
@@ -1694,9 +2155,8 @@ check_tmux_status() {
     pass "tmux turns a window's tab red while a pane runs sudo or su"
 }
 
-# history.sh sets the history options and adds its save to PROMPT_COMMAND as an
-# entry of its own, once, even when sourced twice: after a plain string and after
-# an array such as oh-my-posh's, whose entries must stay untouched.
+# history.sh sets the history options and adds its save to PROMPT_COMMAND as an entry of its own, once, even when
+# sourced twice: after a plain string and after an array such as oh-my-posh's, whose entries must stay untouched.
 check_history() {
     local home
     home=$(new_home)
@@ -1719,9 +2179,8 @@ printf '|%s' "$(join "${PROMPT_COMMAND[@]}")"
 BASH
 }
 
-# history.sh starts the archive from ~/.bash_history, readable only by you, only
-# in an interactive shell and only once; its save then appends each new command
-# with its time, once (a repeated save with no new command adds nothing), and
+# history.sh starts the archive from ~/.bash_history, readable only by you, only in an interactive shell and only once;
+# its save then appends each new command with its time, once (a repeated save with no new command adds nothing), and
 # keeps $?. Its interactive-only test is replaced for the sandbox shell.
 check_history_archive() {
     local home
@@ -1755,10 +2214,9 @@ done <"$HOME/added"
 BASH
 }
 
-# hgrep searches the history archive, ignoring case, and prints each match with
-# its time, blank for a command saved without one: with awk's strftime, and with
-# the shell loop when awk lacks it (a stub here). A timestamp line that matches
-# is not a command. Without an archive it searches the live history.
+# hgrep searches the history archive, ignoring case, and prints each match with its time, blank for a command saved
+# without one: with awk's strftime, and with the shell loop when awk lacks it (a stub here). A timestamp line that
+# matches is not a command. Without an archive it searches the live history.
 check_hgrep() {
     local home expected mode
     home=$(new_home)
@@ -1793,69 +2251,31 @@ hgrep 'from memory'
 BASH
 }
 
-# code_settings_apply adds only the missing settings after the opening brace,
-# keeping a value you set and your comments, backs the file up once per change,
-# and changes nothing when all are there. An empty object takes no trailing
-# comma. It refuses a missing file and one whose first line is not {, and extra
-# arguments are a usage error.
-check_code_settings() {
-    local home expected
-    home=$(new_home)
-    mkdir -p "$home/.config/Code/User"
-    printf '%s\n' '{' '    // mine' '    "editor.fontSize": 14,' '    "extensions.ignoreRecommendations": false' '}' \
-        >"$home/.config/Code/User/settings.json"
-    expected='0|{
-    "telemetry.telemetryLevel": "off",
-    "extensions.showRecommendationsOnlyOnDemand": true,
-    // mine
-    "editor.fontSize": 14,
-    "extensions.ignoreRecommendations": false
-}
-|1|0|1|{
-    "telemetry.telemetryLevel": "off",
-    "extensions.ignoreRecommendations": true,
-    "extensions.showRecommendationsOnlyOnDemand": true
-}
-|1|1|{ "a": 1 }
-|2'
-    expect "code_settings_apply" "$expected" "$home" PATH=/usr/bin:/bin -- "$REPO/home/.bashrc.d/vscode.sh" <<'BASH'
-source "$1"
-shopt -s nullglob
-settings=$HOME/.config/Code/User/settings.json
-code_settings_apply >/dev/null
-printf '%s|' "$?"
-cat "$settings"
-backups=("$settings".bak.*)
-printf '|%s|' "${#backups[@]}"
-code_settings_apply >/dev/null
-printf '%s|' "$?"
-backups=("$settings".bak.*)
-printf '%s|' "${#backups[@]}"
-printf '{\n}\n' >"$HOME/empty.json"
-code_settings_apply "$HOME/empty.json" >/dev/null
-cat "$HOME/empty.json"
-code_settings_apply "$HOME/missing.json" 2>/dev/null
-printf '|%s|' "$?"
-printf '{ "a": 1 }\n' >"$HOME/inline.json"
-code_settings_apply "$HOME/inline.json" 2>/dev/null
-printf '%s|' "$?"
-cat "$HOME/inline.json"
-code_settings_apply a b 2>/dev/null
-printf '|%s' "$?"
-BASH
+# Code names the home directory "$HOME", which works quoted and everywhere, and never ~, which expands only unquoted and
+# in some places. Comments and messages may say ~, and so must files that expand nothing else, such as .inputrc.
+check_home_paths() {
+    local found
+    found=$(cd "$REPO" && find home scripts tests .githooks -type f ! -name .inputrc ! -name '*.json' ! -name .Brewfile \
+        -exec grep -nE "^[^#\"']*(^|[[:space:]=(:])~/|^[^#]*(alias|expand\().*~/" {} +) || true
+    [[ -z $found ]] || fail "home paths" "use \$HOME instead of ~: $found"
+    pass "code names the home directory \$HOME, not ~"
 }
 
-# Every helper names its author on an Author line under what it does.
+# Every helper has the same parts: a header naming its author, usage, and exit status, then die and usage, and
+# usage_error where it checks arguments itself.
 check_helper_headers() {
-    local helper
+    local helper part
     for helper in "$REPO"/home/.local/share/helpers/sh/*.sh; do
-        grep -q '^# Author: ' "$helper" || fail "helper headers" "${helper##*/} has no Author line"
+        for part in '^# Author: ' '^# Usage: ' '^# Exit status: ' '^die() {' '^usage() {' '^main "\$@"$'; do
+            grep -q -- "$part" "$helper" || fail "helper headers" "${helper##*/} has no line matching $part"
+        done
+        if grep -q 'return 2' "$helper"; then fail "helper headers" "${helper##*/} skips usage_error"; fi
     done
-    pass "every helper names its author"
+    pass "every helper has the same header and functions"
 }
 
-# .bashrc appends the helpers directory once, after everything else on PATH, so
-# a helper never shadows another command, even when sourced twice.
+# .bashrc appends the helpers directory once, after everything else on PATH, so a helper never shadows another command,
+# even when sourced twice.
 check_helpers_path() {
     local home
     home=$(new_home)
@@ -1884,14 +2304,27 @@ printf '%s' "$PATH"
 BASH
 }
 
-# Link, relink, status, and unlink every file under home/ in an empty home, then
-# dry-run the setup steps.
+# dotfiles.json is for Linux alone, and every file under home/ that its steps name exists, so a misspelled helper fails
+# here and not on a new machine.
+check_manifest() {
+    local path paths
+    grep -q '^  "platforms": \["linux"\],$' "$REPO/dotfiles.json" ||
+        fail "dotfiles.json" "it does not declare platforms [\"linux\"]"
+    paths=$(grep -o '"home/[^"]*"' "$REPO/dotfiles.json") || fail "dotfiles.json" "its steps name no file under home/"
+    while IFS= read -r path; do
+        path=${path//\"/}
+        [[ -f $REPO/$path ]] || fail "dotfiles.json" "a step names $path, which does not exist"
+    done <<<"$paths"
+    pass "dotfiles.json is for Linux alone, and every file its steps name exists"
+}
+
+# Link, relink, status, and unlink every file under home/ in an empty home, then dry-run the setup steps.
 check_manager_integration() {
     local home setup_home completion_home path state
     local -a paths=()
     home=$(new_home)
-    # The expected links are every file under home/, found the way homeskillet
-    # discovers them (skipping .DS_Store and .git), so nothing here lists them.
+    # The expected links are every file under home/, found the way homeskillet discovers them (skipping .DS_Store and
+    # .git), so nothing here lists them.
     while IFS= read -r -d '' path; do
         paths+=("${path#"$REPO/home/"}")
     done < <(find "$REPO/home" -name .git -prune -o \( -type f -o -type l \) ! -name .DS_Store -print0)
@@ -1900,6 +2333,11 @@ check_manager_integration() {
     manage "$home" link --dry-run
     [[ -z $(ls -A "$home") ]] || fail "link --dry-run" "it changed the test home"
     pass "link --dry-run changes nothing"
+
+    if "$MANAGER" link --repo "$REPO" --home "$home" --platform windows >/dev/null 2>&1 || [[ -n $(ls -A "$home") ]]; then
+        fail "link --platform windows" "it applies to another system"
+    fi
+    pass "link refuses another system"
 
     manage "$home" link
     manage "$home" link
@@ -1927,17 +2365,19 @@ check_manager_integration() {
     [[ -z $(ls -A "$setup_home") ]] || fail "setup --dry-run" "it changed the test home"
     pass "setup --dry-run succeeds and changes nothing"
 
-    # homeskillet.sh, its interactive-only guard removed, loads the manager's own
-    # completion, which completes its commands and this repository's setup step
-    # names; each name offered must be one dotfiles.json declares, so nothing here
-    # lists them.
+    # homeskillet.sh, its interactive-only guard removed, loads the manager's own completion, which completes its
+    # commands and this repository's setup step names; each name offered must be one dotfiles.json declares, so nothing
+    # here lists them.
     completion_home=$(new_home)
     mkdir -p "$completion_home/bin"
     ln -s "$MANAGER" "$completion_home/bin/homeskillet"
     expect "homeskillet completion through the manager" 'link|steps' "$completion_home" \
         PATH="$completion_home/bin:/usr/bin:/bin" -- \
-        "$REPO/home/.bashrc.d/homeskillet.sh" "$REPO" "$SED_BIN" <<'BASH'
-source <("$3" 's/\[\[ \$- == \*i\* \]\] && //' "$1")
+        "$REPO/home/.bashrc.d" "$REPO" "$SED_BIN" <<'BASH'
+for file in 00-completion homeskillet; do
+    source <("$3" -e 's/\[\[ \$- == \*i\* \]\] && //' -e '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1/$file.sh")
+done
+__dotfiles_load_completion homeskillet
 complete_words() {
     COMP_WORDS=("$@")
     COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
@@ -1953,8 +2393,8 @@ if ((${#COMPREPLY[@]})); then printf steps; fi
 BASH
 }
 
-# Main entry point for the test script. Parses arguments, sets up the environment,
-# and runs the shell checks, then the manager checks when a manager is given.
+# Main entry point for the test script. Parses arguments, sets up the environment, and runs the shell checks, then the
+# manager checks when a manager is given.
 main() {
     case $# in
         0) ;;
@@ -1979,8 +2419,11 @@ main() {
     check_snippets_without_tools
     check_completion_files
     check_homeskillet_completion
+    check_lazy_completion
+    check_completion_choices
     check_completion_loading
     check_inputrc
+    check_ls_colors
     check_completion_colors
     check_aws_region
     check_telemetry_defaults
@@ -1988,7 +2431,8 @@ main() {
     check_history_archive
     check_hgrep
     check_helper_headers
-    check_code_settings
+    check_home_paths
+    check_manifest
     check_helpers_path
     check_gcloud_path
     check_dotnet_path
@@ -1999,9 +2443,13 @@ main() {
     check_init_gitconfig
     check_init_local
     check_vscode_installer
+    check_list_installers
+    check_vscode_settings
+    check_font_installer
     check_go_installer
     check_uv_installer
     check_theme_selection
+    check_private_files
     check_editor_configs
     check_tmux_status
     check_prompt_themes

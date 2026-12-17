@@ -1,0 +1,30 @@
+# General command-line packages, one per line, which the packages setup step (install-packages.sh) installs when
+# missing. Text after # is ignored. A name that differs between systems takes a prefix, apt: or dnf:, and is used only
+# there.
+# cspell:disable
+
+# Shell and terminal
+bash-completion
+tmux
+tree
+
+# Search and data
+fzf
+jq
+ripgrep
+
+# Downloads and archives
+curl
+unzip
+
+# Build and version control
+git
+make
+
+# Editor
+apt:vim
+dnf:vim-enhanced
+
+# Linting, for the pre-commit hook
+apt:shellcheck
+dnf:ShellCheck

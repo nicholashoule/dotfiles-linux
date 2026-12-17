@@ -24,9 +24,8 @@ cleanup() {
     fi
 }
 
-# staged_shell_files prints, NUL-separated, the staged paths that are shell
-# files: *.sh and *.bash files, Bash startup and logout files, and files whose
-# staged first line is a sh or bash shebang or a `# shellcheck shell=` directive.
+# staged_shell_files prints, NUL-separated, the staged paths that are shell files: *.sh and *.bash files, Bash startup
+# and logout files, and files whose staged first line is a sh or bash shebang or a `# shellcheck shell=` directive.
 staged_shell_files() {
     local path first
     while IFS= read -r -d '' path; do
@@ -58,8 +57,8 @@ check_syntax() {
     [[ $status -eq 0 ]] || FAILED+=('bash -n')
 }
 
-# check_shellcheck runs shellcheck on the staged shell files PATH... when it is
-# installed, from the staged copy so its messages name repository paths.
+# check_shellcheck runs shellcheck on the staged shell files PATH... when it is installed, from the staged copy so its
+# messages name repository paths.
 check_shellcheck() {
     if ! command -v shellcheck >/dev/null; then
         printf 'pre-commit: shellcheck is not installed, so it was skipped; CI runs it\n' >&2
@@ -68,12 +67,10 @@ check_shellcheck() {
     (cd -- "$STAGED_DIR" && shellcheck -- "$@") || FAILED+=('shellcheck')
 }
 
-# check_pre_commit runs the pre-commit framework's checks from
-# .pre-commit-config.yaml on the staged files when pre-commit is installed. It
-# skips that file's ShellCheck hook, which needs Docker, because check_shellcheck
-# already ran ShellCheck. It runs last: pre-commit stashes unstaged changes while
-# its checks run, and its fixers rewrite files, which blocks the commit until
-# their fixes are staged.
+# check_pre_commit runs the pre-commit framework's checks from .pre-commit-config.yaml on the staged files when
+# pre-commit is installed. It skips that file's ShellCheck hook, which needs Docker, because check_shellcheck already
+# ran ShellCheck. It runs last: pre-commit stashes unstaged changes while its checks run, and its fixers rewrite files,
+# which blocks the commit until their fixes are staged.
 check_pre_commit() {
     if ! command -v pre-commit >/dev/null; then
         printf 'pre-commit: pre-commit is not installed, so .pre-commit-config.yaml was skipped\n' >&2
@@ -82,8 +79,8 @@ check_pre_commit() {
     SKIP="shellcheck${SKIP:+,$SKIP}" pre-commit run --hook-stage pre-commit || FAILED+=('pre-commit run')
 }
 
-# main finds the staged shell files, copies their staged content aside, and runs
-# every check, failing if any of them failed.
+# main finds the staged shell files, copies their staged content aside, and runs every check, failing if any of them
+# failed.
 main() {
     local path failed
     local -a shell_files=()
@@ -97,8 +94,8 @@ main() {
 
     check_secrets
     if [[ ${#shell_files[@]} -gt 0 ]]; then
-        # checkout-index writes the staged version, which may differ from the
-        # working tree when only part of a file is staged.
+        # checkout-index writes the staged version, which may differ from the working tree when only part of a file is
+        # staged.
         printf '%s\0' "${shell_files[@]}" | git checkout-index -z --stdin --prefix="$STAGED_DIR/"
         check_syntax "${shell_files[@]}"
         check_shellcheck "${shell_files[@]}"

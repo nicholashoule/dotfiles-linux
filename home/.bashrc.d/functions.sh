@@ -1,14 +1,13 @@
 # shellcheck shell=bash
-# Functions for interactive shells, grouped by purpose and sorted by name within
-# each group. Aliases live in aliases.sh. Each function checks its arguments and
-# the tools it needs, and reports a problem on stderr with a nonzero status:
-# 2 for incorrect use, 127 for a missing tool.
+# Functions for interactive shells, grouped by purpose and sorted by name within each group. Aliases live in aliases.sh.
+# Each function checks its arguments and the tools it needs, and reports a problem on stderr with a nonzero status: 2
+# for incorrect use, 127 for a missing tool.
 [[ $- == *i* ]] || return 0
 
 # Helpers {{{
 # __dotfiles_require COMMAND...
-# Succeeds when every COMMAND is installed; otherwise names the first missing one
-# on behalf of the calling function and returns 127.
+# Succeeds when every COMMAND is installed; otherwise names the first missing one on behalf of the calling function and
+# returns 127.
 __dotfiles_require() {
     local command
     for command in "$@"; do
@@ -29,11 +28,10 @@ __dotfiles_usage() {
 
 # Shell {{{
 # hgrep PATTERN
-# Searches every saved command for PATTERN (a grep pattern), ignoring case, and
-# prints each match with the date and time it ran. It reads the history archive
-# (see history.sh), which keeps the commands the live history has dropped, or
-# the live history when there is no archive. A command saved without a time,
-# such as one from before timestamps were on, gets a blank one.
+# Searches every saved command for PATTERN (a grep pattern), ignoring case, and prints each match with the date and time
+# it ran. It reads the history archive (see history.sh), which keeps the commands the live history has dropped, or the
+# live history when there is no archive. A command saved without a time, such as one from before timestamps were on,
+# gets a blank one.
 hgrep() {
     local line num kind text stamp='' stamp_num=-1
     [[ $# -gt 0 ]] || { __dotfiles_usage 'hgrep PATTERN'; return; }
@@ -42,10 +40,9 @@ hgrep() {
         history | grep -i -- "$*"
         return
     fi
-    # grep -n marks each match NUM: and the line before it (-B1) NUM-, so a
-    # timestamp line counts only when it sits right above its command. awk
-    # formats the times when it has strftime (gawk, mawk, BusyBox), far faster
-    # than the shell loop below for a pattern that matches many commands.
+    # grep -n marks each match NUM: and the line before it (-B1) NUM-, so a timestamp line counts only when it sits
+    # right above its command. awk formats the times when it has strftime (gawk, mawk, BusyBox), far faster than the
+    # shell loop below for a pattern that matches many commands.
     if command -v awk >/dev/null && awk 'BEGIN { strftime("%Y", 0) }' 2>/dev/null; then
         grep -n -i -B1 -- "$*" "$HISTARCHIVE" | awk '
             BEGIN { stamp_num = -1 }
@@ -79,8 +76,7 @@ hgrep() {
 }
 
 # paths
-# Prints PATH one entry per line, as it is now. Pure Bash, so it works even when
-# PATH itself is broken.
+# Prints PATH one entry per line, as it is now. Pure Bash, so it works even when PATH itself is broken.
 paths() {
     local IFS=:
     local -a entries
@@ -116,8 +112,8 @@ localip() {
 }
 
 # publicip [URL]
-# Prints the public IP address as an HTTPS service sees it; the default is
-# https://checkip.amazonaws.com. Gives up after 10 seconds.
+# Prints the public IP address as an HTTPS service sees it; the default is https://checkip.amazonaws.com. Gives up after
+# 10 seconds.
 publicip() {
     __dotfiles_require curl || return
     curl --fail --silent --show-error --max-time 10 --proto '=https' \
@@ -125,8 +121,7 @@ publicip() {
 }
 
 # sshfingerprint HOST
-# Prints the fingerprints of HOST's SSH keys as ssh shows them, to compare
-# before trusting a host on first connection.
+# Prints the fingerprints of HOST's SSH keys as ssh shows them, to compare before trusting a host on first connection.
 sshfingerprint() {
     local keys
     [[ $# -eq 1 ]] || { __dotfiles_usage 'sshfingerprint HOST'; return; }
@@ -142,8 +137,8 @@ sshfingerprint() {
 
 # Text {{{
 # urlencode STRING
-# Prints STRING encoded for a URL query, with spaces as +, like Python's
-# urllib.parse.quote_plus. Pure Bash; multibyte characters are encoded byte by byte.
+# Prints STRING encoded for a URL query, with spaces as +, like Python's urllib.parse.quote_plus. Pure Bash; multibyte
+# characters are encoded byte by byte.
 urlencode() {
     local LC_ALL=C string char encoded='' i
     [[ $# -eq 1 ]] || { __dotfiles_usage 'urlencode STRING'; return; }
@@ -185,8 +180,8 @@ colors() {
 }
 
 # truecolor
-# Prints a 24-bit color gradient. It is smooth only when the terminal, and tmux
-# if it is running, pass RGB color through; banding means they do not.
+# Prints a 24-bit color gradient. It is smooth only when the terminal, and tmux if it is running, pass RGB color
+# through; banding means they do not.
 truecolor() {
     __dotfiles_require awk || return
     awk 'BEGIN {

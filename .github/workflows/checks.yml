@@ -1,5 +1,5 @@
-# CI: ShellCheck and the regression checks on Ubuntu, and the secret scan over
-# every tracked file (see Checks in README.md).
+# CI: ShellCheck and the regression checks on Ubuntu, and the secret scan over every tracked file (see Checks in
+# README.md).
 name: Checks
 
 on:
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The same scan the pre-commit hook runs, over every tracked file, so a
-      # commit made with --no-verify or without the hook still fails here.
+      # The same scan the pre-commit hook runs, over every tracked file, so a commit made with --no-verify or without
+      # the hook still fails here.
       - name: Secret scan
         run: bash scripts/check-secrets.sh --all

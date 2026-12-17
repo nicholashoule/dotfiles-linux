@@ -4,16 +4,13 @@
 #
 # Usage: install-oh-my-posh.sh [VERSION]
 #
-# Downloads this machine's binary (posh-linux-amd64, -arm64, or -arm) and the
-# release's checksums.txt, checks the binary's SHA-256 against it, and installs
-# it as ~/.local/bin/oh-my-posh, which .bashrc puts on PATH. VERSION (31.9.1 or
-# v31.9.1) picks a release; without it, the latest. The official install.sh
-# skips the checksum and also fetches themes, which needs unzip; these dotfiles
-# bring their own themes. The new binary replaces the old one with a rename, so
-# a prompt running it meanwhile never sees half a file, and a binary that
-# already matches is left alone. Then it turns on Oh My Posh's config
-# auto-reload once; the setting persists, so shell startup does not repeat it.
-# Nothing here edits shell startup files.
+# Downloads this machine's binary (posh-linux-amd64, -arm64, or -arm) and the release's checksums.txt, checks the
+# binary's SHA-256 against it, and installs it as ~/.local/bin/oh-my-posh, which .bashrc puts on PATH. VERSION (31.9.1
+# or v31.9.1) picks a release; without it, the latest. The official install.sh skips the checksum and also fetches
+# themes, which needs unzip; these dotfiles bring their own themes. The new binary replaces the old one with a rename,
+# so a prompt running it meanwhile never sees half a file, and a binary that already matches is left alone. Then it
+# turns on Oh My Posh's config auto-reload once; the setting persists, so shell startup does not repeat it. Nothing here
+# edits shell startup files.
 # Exit status: 0 on success, 1 on failure, 2 for usage errors.
 # https://github.com/JanDeDobbeleer/oh-my-posh/releases
 set -euo pipefail
@@ -37,6 +34,13 @@ usage() {
     printf 'VERSION (such as 31.9.1) says otherwise, after checking its SHA-256.\n'
 }
 
+# usage_error MESSAGE prints MESSAGE and the usage, and exits with status 2.
+usage_error() {
+    printf 'install-oh-my-posh.sh: %s\n' "$1" >&2
+    usage >&2
+    exit 2
+}
+
 # cleanup removes the temporary directory if it exists.
 cleanup() {
     if [[ -n $TMP_DIR && -d $TMP_DIR ]]; then
@@ -50,8 +54,7 @@ fetch() {
         --retry 3 --output "$2" "$1"
 }
 
-# asset prints the release file name for this machine's CPU, or fails on a CPU
-# that Oh My Posh has no Linux build for.
+# asset prints the release file name for this machine's CPU, or fails on a CPU that Oh My Posh has no Linux build for.
 asset() {
     case $(uname -m) in
         x86_64 | amd64) printf 'posh-linux-amd64\n' ;;
@@ -61,8 +64,7 @@ asset() {
     esac
 }
 
-# expected_sum CHECKSUMS NAME prints the SHA-256 that CHECKSUMS lists for NAME,
-# or fails when it lists none.
+# expected_sum CHECKSUMS NAME prints the SHA-256 that CHECKSUMS lists for NAME, or fails when it lists none.
 expected_sum() {
     local sum name
     while read -r sum name; do
@@ -74,8 +76,8 @@ expected_sum() {
     return 1
 }
 
-# main checks the tools and the version, downloads the binary and the checksums,
-# verifies the binary, installs it, and enables auto-reload.
+# main checks the tools and the version, downloads the binary and the checksums, verifies the binary, installs it, and
+# enables auto-reload.
 main() {
     local version='' name base expected actual tool binary
     local -a missing=()
@@ -84,9 +86,7 @@ main() {
         return 0
     fi
     if [[ $# -gt 1 ]] || [[ $# -eq 1 && ! $1 =~ $VERSION_RE ]]; then
-        printf 'install-oh-my-posh.sh: %s is not a version such as 31.9.1\n' "$*" >&2
-        usage >&2
-        return 2
+        usage_error "$* is not a version such as 31.9.1"
     fi
     if [[ $# -eq 1 ]]; then
         version=v${1#v}
