@@ -2371,7 +2371,7 @@ check_manager_integration() {
     completion_home=$(new_home)
     mkdir -p "$completion_home/bin"
     ln -s "$MANAGER" "$completion_home/bin/homeskillet"
-    expect "homeskillet completion through the manager" 'link|steps' "$completion_home" \
+    expect "homeskillet completion through the manager" 'unlink|steps' "$completion_home" \
         PATH="$completion_home/bin:/usr/bin:/bin" -- \
         "$REPO/home/.bashrc.d" "$REPO" "$SED_BIN" <<'BASH'
 for file in 00-completion homeskillet; do
@@ -2383,7 +2383,7 @@ complete_words() {
     COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
     _homeskillet
 }
-complete_words homeskillet li
+complete_words homeskillet unl
 printf '%s|' "${COMPREPLY[*]}"
 complete_words homeskillet setup --repo "$2" ''
 for step in "${COMPREPLY[@]}"; do
