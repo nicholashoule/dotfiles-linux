@@ -541,8 +541,11 @@ shellcheck home/.bashrc home/.bash_profile home/.bash_logout home/.bashrc.d/*.sh
 `tests/check.sh` runs everything in an empty environment and temporary homes, with stand-ins for downloads, package
 managers, and VS Code, so it installs nothing and never reads or changes your real home or Git config. A check whose
 tool is missing, such as vim, tmux, or Oh My Posh, is reported as skipped. It stops at the first failure and exits 0
-when every check passes, 1 when one fails, and 2 on a usage error. GitHub Actions runs it and ShellCheck on every push
-and pull request.
+when every check passes, 1 when one fails, and 2 on a usage error.
+
+GitHub Actions runs the checks and ShellCheck on every push and pull request, with the homeskillet release
+`HOMESKILLET_VERSION` in [checks.yml](.github/workflows/checks.yml) names; raise it when homeskillet releases a new
+version.
 
 [.pre-commit-config.yaml](.pre-commit-config.yaml) adds optional checks for [pre-commit](https://pre-commit.com), such
 as YAML and JSON syntax, whitespace, executable bits, private keys, and emoji
