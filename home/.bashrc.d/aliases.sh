@@ -37,10 +37,6 @@ alias cd6='cd ../../../../../..'          # go up six directory levels
 alias cd7='cd ../../../../../../..'       # go up seven directory levels
 alias cd8='cd ../../../../../../../..'    # go up eight directory levels
 alias cd9='cd ../../../../../../../../..' # go up nine directory levels
-# The Downloads folder where xdg-user-dir finds it, since a desktop in another language gives it that language's name,
-# or else Downloads in the home directory. xdg-user-dir answers with the home directory itself for a folder it does not
-# know, which counts as not finding it. To change to a directory and list it, use cdl in functions.sh.
-alias cddl='cd -- "$(xdg-user-dir DOWNLOAD 2>/dev/null | grep -vxF "$HOME" || printf "%s\n" "$HOME/Downloads")"'
 
 # Tools
 # Git, grep, tmux, and other tools

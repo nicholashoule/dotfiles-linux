@@ -598,7 +598,7 @@ BASH
 # functions.sh helpers work without external tools where they can, and report incorrect use (status 2) or a missing tool
 # (status 127) clearly. Its interactive-only guard is removed, because the sandbox shell is not interactive.
 check_functions() {
-    local home
+    local home output file
     home=$(new_home)
     expect "functions.sh helpers" \
         'a+b%26c%2F%C3%A9~_.-%2B%25|/a|/b c|usage: hgrep PATTERN (2)|publicip: curl is not installed (127)' \
@@ -611,43 +611,75 @@ printf '%s (%s)|' "$message" "$?"
 message=$(publicip 2>&1)
 printf '%s (%s)' "$message" "$?"
 BASH
-    # reload replaces the shell with BASH, here a stub that says it ran and with what, and a login shell with a login
-    # shell. The job is a read that waits on a pipe it holds open itself.
+    # reload replaces the shell with BASH, here a stub that says it ran, with what, and where, and a login shell with a
+    # login shell; "returned" after that would mean the shell was not replaced. It first saves the line to the history
+    # archive. The jobs are reads that wait on a pipe they hold open themselves, one running and one stopped; a finished
+    # job, which Bash lists until it reports it, does not count. Aliases of the same names do not stop the file from being
+    # read to its end.
+    mkdir -p "$home/start"
     cat >"$home/stub-bash" <<'STUB'
 #!/bin/sh
-printf 'stub ran%s' "${1:+ $1}"
+printf 'stub ran%s in %s' "${1:+ $1}" "${PWD##*/}"
 STUB
     chmod +x "$home/stub-bash"
     expect "reload" \
-        'usage: reload (2)|reload: this shell has jobs; finish them first (jobs lists them) (1)|stub ran|stub ran -l' \
+        "function|usage: reload (2)|running: refused (1)|stopped: refused (1)|saved, stub ran in start|saved, stub ran -l in start" \
         "$home" -- "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" "$home/stub-bash" <<'BASH'
+shopt -s expand_aliases
+alias cddl='echo old' cdl='echo old' reload='echo old'
 source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+unalias cddl cdl reload
+printf '%s|' "$(type -t truecolor)"
+__dotfiles_history_save() { printf 'saved, '; }
+cd "$HOME/start"
 message=$(reload now 2>&1)
 printf '%s (%s)|' "$message" "$?"
-read -r -t 30 <> <(:) &
+refusal='reload: this shell has jobs; finish them first (jobs lists them)'
+set -m
+read -r -t 60 <> <(:) &
 message=$(reload 2>&1)
-printf '%s (%s)|' "$message" "$?"
-kill %1
-wait 2>/dev/null
-# A finished job, which Bash lists until it reports it, does not stop reload.
+printf 'running: %s (%s)|' "${message/"$refusal"/refused}" "$?"
+kill -STOP %1
+for ((i = 0; i < 100000; i++)); do [[ -z $(jobs -sp) ]] || break; done
+message=$(reload 2>&1)
+printf 'stopped: %s (%s)|' "${message/"$refusal"/refused}" "$?"
+# Bash reports a job that most signals end, but not one that SIGPIPE does.
+kill -PIPE %1
+kill -CONT %1
+wait
+set +m
 : &
 until [[ -z $(jobs -rp) ]]; do :; done
 BASH=$3
-printf '%s|' "$(reload)"
+printf '%s|' "$(reload; printf ' and returned')"
 shopt() { [[ $* == '-q login_shell' ]]; }
-printf '%s' "$(reload)"
+printf '%s' "$(reload; printf ' and returned')"
 BASH
+    # An interactive shell, without a terminal, reads these lines; its new shell reads the ones after reload. They come
+    # through a pipe, which bash reads only as far as it needs.
+    printf '. %q\n' "$REPO/home/.bashrc.d/functions.sh" "$REPO/home/.bashrc.d/history.sh" >"$home/.bashrc"
+    cat >"$home/typed" <<'BASH'
+cd "$HOME/start"
+echo before
+reload
+printf 'after in %s' "${PWD##*/}"
+BASH
+    output=$(env -i HOME="$home" PATH=/usr/bin:/bin "$BASH" -i 2>/dev/null < <(cat "$home/typed")) || fail "reload, history" "$output"
+    [[ $output == $'before\nafter in start' ]] || fail "reload, history" "printed '$output'"
+    for file in "$home/.bash_history" "$home/.local/state/bash/history"; do
+        [[ $(grep -cxE 'echo before|reload' "$file") -eq 2 ]] || fail "reload, history" "$file holds: $(<"$file")"
+    done
+    pass "reload keeps the directory, and the history and its archive up to its own line"
 }
 
 # check_cd_shortcuts checks that cdl lists the directory it changes to, and nothing when cd fails, and that cddl goes to
-# the Downloads folder a stub xdg-user-dir names, or to ~/Downloads when that names the home directory or is missing.
+# the Downloads folder a stub xdg-user-dir names, or to ~/Downloads when that names the home directory, with or without
+# a slash, or is missing. A handler for missing commands, like Fedora's, must not be asked about xdg-user-dir.
 check_cd_shortcuts() {
-    local home tool
+    local home
     home=$(new_home)
     mkdir -p "$home/bin" "$home/core" "$home/list/sub" "$home/Downloads" "$home/Telechargements"
-    for tool in grep ls; do
-        ln -s "$(command -v "$tool")" "$home/core/$tool"
-    done
+    ln -s "$(command -v ls)" "$home/core/ls"
     expect "cdl" 'sub|list|1 list|usage: cdl [DIRECTORY] (2)' "$home" PATH="$home/core" -- \
         "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" <<'BASH'
 source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
@@ -664,21 +696,21 @@ BASH
 [ "$1" = DOWNLOAD ] && echo "$FOUND"
 STUB
     chmod +x "$home/bin/xdg-user-dir"
-    expect "cddl" 'Telechargements|Downloads|Downloads' "$home" PATH="$home/bin:$home/core" -- \
-        "$REPO/home/.bashrc.d/aliases.sh" "$SED_BIN" "$home/core" <<'BASH'
-shopt -s expand_aliases
-complete_alias() { :; }
+    expect "cddl" 'Telechargements|Downloads|Downloads|Downloads|usage: cddl (2)' "$home" PATH="$home/bin:$home/core" -- \
+        "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" "$home/core" <<'BASH'
 source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
-export FOUND="$HOME/Telechargements"
-cddl
-printf '%s|' "${PWD##*/}"
-FOUND=$HOME
-cddl
-printf '%s|' "${PWD##*/}"
+command_not_found_handle() { printf 'asked about %s' "$1"; }
+for FOUND in "$HOME/Telechargements" "$HOME" "$HOME/"; do
+    export FOUND
+    cddl
+    printf '%s|' "${PWD##*/}"
+done
 cd "$HOME"
 PATH=$3
 cddl
-printf '%s' "${PWD##*/}"
+printf '%s|' "${PWD##*/}"
+message=$(cddl x 2>&1)
+printf '%s (%s)' "$message" "$?"
 BASH
 }
 
