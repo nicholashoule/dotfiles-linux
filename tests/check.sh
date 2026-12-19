@@ -613,9 +613,9 @@ printf '%s (%s)' "$message" "$?"
 BASH
     # reload replaces the shell with BASH, here a stub that says it ran, with what, and where, and a login shell with a
     # login shell; "returned" after that would mean the shell was not replaced. It first saves the line to the history
-    # archive. The jobs are reads that wait on a pipe they hold open themselves, one running and one stopped; a finished
-    # job, which Bash lists until it reports it, does not count. Aliases of the same names do not stop the file from being
-    # read to its end.
+    # archive. The job is a read that waits on a pipe, running and then stopped, and ends once it gets a line, since Bash
+    # can report a job that a signal ends; a finished job, which Bash lists until it reports it, does not count. Aliases
+    # of the same names do not stop the file from being read to its end.
     mkdir -p "$home/start"
     cat >"$home/stub-bash" <<'STUB'
 #!/bin/sh
@@ -636,16 +636,16 @@ message=$(reload now 2>&1)
 printf '%s (%s)|' "$message" "$?"
 refusal='reload: this shell has jobs; finish them first (jobs lists them)'
 set -m
-read -r -t 60 <> <(:) &
+exec 9<> <(:)
+read -r -t 60 <&9 &
 message=$(reload 2>&1)
 printf 'running: %s (%s)|' "${message/"$refusal"/refused}" "$?"
 kill -STOP %1
 for ((i = 0; i < 100000; i++)); do [[ -z $(jobs -sp) ]] || break; done
 message=$(reload 2>&1)
 printf 'stopped: %s (%s)|' "${message/"$refusal"/refused}" "$?"
-# Bash reports a job that most signals end, but not one that SIGPIPE does.
-kill -PIPE %1
 kill -CONT %1
+echo >&9
 wait
 set +m
 : &
