@@ -611,6 +611,72 @@ printf '%s (%s)|' "$message" "$?"
 message=$(publicip 2>&1)
 printf '%s (%s)' "$message" "$?"
 BASH
+    # reload replaces the shell with BASH, here a stub that says it ran and with what, and a login shell with a login
+    # shell. The job is a read that waits on a pipe it holds open itself.
+    cat >"$home/stub-bash" <<'STUB'
+#!/bin/sh
+printf 'stub ran%s' "${1:+ $1}"
+STUB
+    chmod +x "$home/stub-bash"
+    expect "reload" \
+        'usage: reload (2)|reload: this shell has jobs; finish them first (jobs lists them) (1)|stub ran|stub ran -l' \
+        "$home" -- "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" "$home/stub-bash" <<'BASH'
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+message=$(reload now 2>&1)
+printf '%s (%s)|' "$message" "$?"
+read -r -t 30 <> <(:) &
+message=$(reload 2>&1)
+printf '%s (%s)|' "$message" "$?"
+kill %1
+wait 2>/dev/null
+BASH=$3
+printf '%s|' "$(reload)"
+shopt() { [[ $* == '-q login_shell' ]]; }
+printf '%s' "$(reload)"
+BASH
+}
+
+# check_cd_shortcuts checks that cdl lists the directory it changes to, and nothing when cd fails, and that cddl goes to
+# the Downloads folder a stub xdg-user-dir names, or to ~/Downloads when that names the home directory or is missing.
+check_cd_shortcuts() {
+    local home tool
+    home=$(new_home)
+    mkdir -p "$home/bin" "$home/core" "$home/list/sub" "$home/Downloads" "$home/Telechargements"
+    for tool in grep ls; do
+        ln -s "$(command -v "$tool")" "$home/core/$tool"
+    done
+    expect "cdl" 'sub|list|1 list|usage: cdl [DIRECTORY] (2)' "$home" PATH="$home/core" -- \
+        "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" <<'BASH'
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+printf '%s|' "$(cdl "$HOME/list")"
+cdl "$HOME/list" >/dev/null
+printf '%s|' "${PWD##*/}"
+cdl "$HOME/none" 2>/dev/null
+printf '%s %s|' "$?" "${PWD##*/}"
+message=$(cdl a b 2>&1)
+printf '%s (%s)' "$message" "$?"
+BASH
+    cat >"$home/bin/xdg-user-dir" <<'STUB'
+#!/bin/sh
+[ "$1" = DOWNLOAD ] && echo "$FOUND"
+STUB
+    chmod +x "$home/bin/xdg-user-dir"
+    expect "cddl" 'Telechargements|Downloads|Downloads' "$home" PATH="$home/bin:$home/core" -- \
+        "$REPO/home/.bashrc.d/aliases.sh" "$SED_BIN" "$home/core" <<'BASH'
+shopt -s expand_aliases
+complete_alias() { :; }
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+export FOUND="$HOME/Telechargements"
+cddl
+printf '%s|' "${PWD##*/}"
+FOUND=$HOME
+cddl
+printf '%s|' "${PWD##*/}"
+cd "$HOME"
+PATH=$3
+cddl
+printf '%s' "${PWD##*/}"
+BASH
 }
 
 # run_secret_scan HOME REPO MODE prints the output of scripts/check-secrets.sh run in REPO with HOME, ignoring the real
@@ -814,9 +880,10 @@ check_install_scripts() {
     cat >"$stubs/curl" <<'STUB'
 #!/usr/bin/env bash
 # Logs the URL to ~/curl.log and copies $CURL_CHECKSUMS (for a checksums.txt URL) or $CURL_SOURCE to the --output file,
-# or fails like `curl --fail` on a
-# 404. --disable must come first, so the user's ~/.curlrc cannot change it.
+# or fails like `curl --fail` on a 404. --disable must come first, so the user's ~/.curlrc cannot change it, and
+# --retry 3 must be there, so a short network problem does not stop an install.
 if [[ ${1-} != --disable ]]; then echo 'curl: called without --disable first' >&2; exit 2; fi
+if [[ " $* " != *' --retry 3 '* ]]; then echo 'curl: called without --retry 3' >&2; exit 2; fi
 out='' url=''
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -2437,6 +2504,7 @@ main() {
     check_gcloud_path
     check_dotnet_path
     check_functions
+    check_cd_shortcuts
     check_secret_scan
     check_pre_commit_hook
     check_install_scripts

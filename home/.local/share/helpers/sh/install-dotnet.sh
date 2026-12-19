@@ -56,6 +56,12 @@ cleanup() {
     fi
 }
 
+# fetch URL FILE downloads URL to FILE over HTTPS only, failing on HTTP errors.
+fetch() {
+    curl --disable --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+        --retry 3 --output "$2" "$1"
+}
+
 # main turns the optional release or version into dotnet-install's option, checks the other options, downloads the
 # installer to a file, checks it, and installs the SDK.
 main() {
@@ -105,8 +111,7 @@ main() {
     installer="$TMP_DIR/dotnet-install.sh"
     # A file, not a pipe into bash: a failed or cut-off download stops here instead of running nothing, or half a
     # script, and reporting success.
-    curl --disable --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-        --output "$installer" "$INSTALL_URL" || die "could not download $INSTALL_URL"
+    fetch "$INSTALL_URL" "$installer" || die "could not download $INSTALL_URL"
     [[ $(head -c 2 "$installer") == '#!' ]] || die "the download from $INSTALL_URL is not a script"
 
     # A dry run only prints what dotnet-install would download, so it changes nothing.
