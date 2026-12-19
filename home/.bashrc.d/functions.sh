@@ -96,10 +96,11 @@ paths() {
 # Replaces this shell with a new bash of the same kind, login or not, so edited or newly linked dotfiles take effect
 # without opening another terminal. Bash saves the history before exec, as it does at exit; .bash_logout does not run,
 # since the session goes on. Exported variables carry over, so one the dotfiles no longer set stays until a new
-# terminal. A shell with jobs is left alone: replacing it would orphan them.
+# terminal. A shell with running or stopped jobs is left alone: replacing it would orphan them. A finished job does not
+# count, though Bash lists it until it reports it.
 reload() {
     [[ $# -eq 0 ]] || { __dotfiles_usage 'reload'; return; }
-    if [[ -n $(jobs -p) ]]; then
+    if [[ -n $(jobs -rp)$(jobs -sp) ]]; then
         printf 'reload: this shell has jobs; finish them first (jobs lists them)\n' >&2
         return 1
     fi

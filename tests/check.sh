@@ -629,6 +629,9 @@ message=$(reload 2>&1)
 printf '%s (%s)|' "$message" "$?"
 kill %1
 wait 2>/dev/null
+# A finished job, which Bash lists until it reports it, does not stop reload.
+: &
+until [[ -z $(jobs -rp) ]]; do :; done
 BASH=$3
 printf '%s|' "$(reload)"
 shopt() { [[ $* == '-q login_shell' ]]; }

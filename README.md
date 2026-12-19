@@ -100,7 +100,8 @@ homeskillet itself (see [Install](#install)).
 
 `reload` applies the changes in the shell you are in. It replaces the shell with a new one of the same kind, login or
 not, after saving its history, and refuses while the shell has jobs. Exported variables carry over, so one the dotfiles
-no longer set stays until you open a new terminal.
+no longer set stays until you open a new terminal. In VS Code's terminal, its shell integration, such as the marks
+beside commands, is off after `reload` until you open a new one, since VS Code loads it only as it starts the shell.
 
 To uninstall, unlink, then restore anything you backed up:
 
@@ -143,8 +144,8 @@ shell: `install-dotnet.sh` saves Microsoft's installer to a file and runs it onl
 `install-oh-my-posh.sh`, `install-go.sh`, and `install-uv.sh` download the binary or archive for this CPU and install it
 only if its SHA-256 matches the checksum the release publishes. Oh My Posh's own `install.sh` checks no checksum and
 also fetches its themes, which needs `unzip`; these dotfiles bring their own themes. uv's own installer is a download
-piped into a shell that offers to edit `.bashrc`. Every installer tries a failed download again, and stops if it still
-fails.
+piped into a shell that offers to edit `.bashrc`. Every installer tries again after a timeout or a temporary server
+error, and stops if the download still fails.
 
 Once linked, `install-dotnet.sh` is also a command of its own. Its optional first argument picks what to install: `LTS`
 or `STS`, a release such as `10.0` (or `10`), a feature band such as `10.0.1xx`, or an exact SDK version such as
