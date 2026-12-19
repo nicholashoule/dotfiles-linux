@@ -93,6 +93,8 @@ configuration does; this file says how to change it without breaking its guarant
 - With pre-commit installed, `.githooks/pre-commit` also runs the hygiene checks in `.pre-commit-config.yaml` on staged
   files; run `pre-commit run --all-files` to check every file. The hook skips that file's ShellCheck hook by its id,
   `shellcheck`, so keep that id if you replace the hook.
+- Raise `HOMESKILLET_VERSION` in CI as homeskillet releases. Use a feature from a release later than the README's
+  minimum only in the same change that raises that minimum.
 - Before finishing, run:
 
 ```sh

@@ -22,8 +22,23 @@ jobs:
           shellcheck home/.bashrc home/.bash_profile home/.bash_logout home/.bashrc.d/*.sh
           home/.local/share/helpers/sh/*.sh scripts/*.sh tests/check.sh .githooks/pre-commit
 
+      # homeskillet's Linux release, run only once it matches the SHA-256 its release's SHA256SUMS lists. Raise the
+      # version when homeskillet releases a new one; the README names the oldest the checks support.
+      - name: Download homeskillet
+        env:
+          HOMESKILLET_VERSION: v0.6.1
+        run: |
+          dir=$(mktemp -d)
+          base="https://github.com/nicholashoule/homeskillet/releases/download/$HOMESKILLET_VERSION"
+          curl -fsSL --proto '=https' -o "$dir/homeskillet-linux-amd64" "$base/homeskillet-linux-amd64"
+          curl -fsSL --proto '=https' -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
+          (cd "$dir" && grep ' homeskillet-linux-amd64$' SHA256SUMS | sha256sum --check --strict)
+          chmod +x "$dir/homeskillet-linux-amd64"
+          "$dir/homeskillet-linux-amd64" version
+          echo "HOMESKILLET=$dir/homeskillet-linux-amd64" >>"$GITHUB_ENV"
+
       - name: Regression checks
-        run: bash tests/check.sh
+        run: bash tests/check.sh "$HOMESKILLET"
 
   secrets:
     runs-on: ubuntu-latest
