@@ -98,6 +98,13 @@ To update, run `git pull` in this clone, then `homeskillet link --repo .` to lin
 are already linked take effect at once, in new shells; there is nothing to reinstall. `homeskillet update` updates
 homeskillet itself (see [Install](#install)).
 
+`reload` applies the changes in the shell you are in. It replaces the shell with a new one of the same kind, login or
+not, after saving its history, and refuses while the shell has jobs. Exported variables carry over, so one the dotfiles
+no longer set, or whose default they change, keeps its old value until you open a new terminal. Leave a Python virtual
+environment first, since its `deactivate` command does not carry over. In VS Code's terminal, its shell integration,
+such as the marks beside commands, is off after `reload` until you open a new one, since VS Code loads it only as it
+starts the shell.
+
 To uninstall, unlink, then restore anything you backed up:
 
 ```sh
@@ -139,7 +146,8 @@ shell: `install-dotnet.sh` saves Microsoft's installer to a file and runs it onl
 `install-oh-my-posh.sh`, `install-go.sh`, and `install-uv.sh` download the binary or archive for this CPU and install it
 only if its SHA-256 matches the checksum the release publishes. Oh My Posh's own `install.sh` checks no checksum and
 also fetches its themes, which needs `unzip`; these dotfiles bring their own themes. uv's own installer is a download
-piped into a shell that offers to edit `.bashrc`. Every installer stops if a download fails.
+piped into a shell that offers to edit `.bashrc`. A download with `curl` is tried again after a timeout or a temporary
+server error, and every installer stops if one still fails.
 
 Once linked, `install-dotnet.sh` is also a command of its own. Its optional first argument picks what to install: `LTS`
 or `STS`, a release such as `10.0` (or `10`), a feature band such as `10.0.1xx`, or an exact SDK version such as
@@ -267,7 +275,7 @@ aliases, functions, completions, and the prompt load only in interactive shells.
 | [aliases.sh](home/.bashrc.d/aliases.sh) | — | aliases: `l`, `la`, `ls` and `grep` in color, `hist`, `sudo`, `gs` (`git status`), `gitcm` (`git commit`), `githash`, `tmuxa`, `tree`, `vi` for vim, and directory shortcuts (`..` to `.....`, `cd1` to `cd9`); `gs` hides Ghostscript's command, which `command gs` still runs |
 | [aws.sh](home/.bashrc.d/aws.sh) | `AWS_REGION` and `AWS_DEFAULT_REGION` follow each other when one is set; otherwise your profile's region applies | `aws` completion |
 | [dotnet.sh](home/.bashrc.d/dotnet.sh) | .NET telemetry and first-run banner off; `~/.dotnet` and its global tools added to PATH when present | `dotnet` completion |
-| [functions.sh](home/.bashrc.d/functions.sh) | — | shell: `hgrep`, `paths`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
+| [functions.sh](home/.bashrc.d/functions.sh) | — | shell: `cddl` (to Downloads), `cdl` (`cd`, then `ls`), `hgrep`, `paths`, `reload`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
 | [gcp.sh](home/.bashrc.d/gcp.sh) | gcloud surveys and usage reporting off; `~/google-cloud-sdk/bin` added to PATH when present | `gcloud` completion for that install |
 | [golang.sh](home/.bashrc.d/golang.sh) | `GOBIN`, or the first `GOPATH` entry's `bin`, added to PATH; Go telemetry off | — |
 | [history.sh](home/.bashrc.d/history.sh) | 100,000 commands in memory and in `~/.bash_history` (200,000 lines, with their timestamps), no duplicates, saved as each command runs; every command also goes, with its time, to an archive that `hgrep` searches | — |

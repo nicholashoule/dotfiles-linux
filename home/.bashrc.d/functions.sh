@@ -27,6 +27,27 @@ __dotfiles_usage() {
 # }}}
 
 # Shell {{{
+# cddl
+# Goes to Downloads: the folder xdg-user-dir names, since a desktop in another language gives it that language's name,
+# or else Downloads in the home directory. xdg-user-dir names the home directory itself for a folder it does not know,
+# or that was deleted.
+function cddl {
+    local folder=''
+    [[ $# -eq 0 ]] || { __dotfiles_usage 'cddl'; return; }
+    if command -v xdg-user-dir >/dev/null; then folder=$(xdg-user-dir DOWNLOAD 2>/dev/null); fi
+    [[ -n $folder && ${folder%/} != "${HOME%/}" ]] || folder=$HOME/Downloads
+    cd -- "$folder" || return
+}
+
+# cdl [DIRECTORY]
+# Changes to DIRECTORY, or to the home directory, as cd does, and lists it. When cd fails, lists nothing and returns its
+# status. Written with the word function, as cddl and reload are, so an alias of that name in an open shell does not
+# stop this file from being read again.
+function cdl {
+    [[ $# -le 1 ]] || { __dotfiles_usage 'cdl [DIRECTORY]'; return; }
+    cd -- "$@" && command ls --color=auto
+}
+
 # hgrep PATTERN
 # Searches every saved command for PATTERN (a grep pattern), ignoring case, and prints each match with the date and time
 # it ran. It reads the history archive (see history.sh), which keeps the commands the live history has dropped, or the
@@ -82,6 +103,27 @@ paths() {
     local -a entries
     read -ra entries <<<"$PATH"
     printf '%s\n' "${entries[@]}"
+}
+
+# reload
+# Replaces this shell with a new bash of the same kind, login or not, so edited or newly linked dotfiles take effect
+# without opening another terminal. Bash saves the history before exec, as it does at exit, but draws no prompt, so this
+# command line is saved to the history archive here; .bash_logout does not run, since the session goes on. Exported
+# variables carry over, so one the dotfiles no longer set, or whose default they change, keeps its value until a new
+# terminal. A shell with running or stopped jobs is left alone: replacing it would orphan them. A finished job does not
+# count, though Bash lists it until it reports it.
+function reload {
+    [[ $# -eq 0 ]] || { __dotfiles_usage 'reload'; return; }
+    if [[ -n $(jobs -rp)$(jobs -sp) ]]; then
+        printf 'reload: this shell has jobs; finish them first (jobs lists them)\n' >&2
+        return 1
+    fi
+    if declare -F __dotfiles_history_save >/dev/null; then __dotfiles_history_save; fi
+    if shopt -q login_shell; then
+        exec "$BASH" -l
+    else
+        exec "$BASH"
+    fi
 }
 
 # timer
