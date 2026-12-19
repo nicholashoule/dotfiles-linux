@@ -674,11 +674,13 @@ BASH
 
 # check_cd_shortcuts checks that cdl lists the directory it changes to, and nothing when cd fails, and that cddl goes to
 # the Downloads folder a stub xdg-user-dir names, or to ~/Downloads when that names the home directory, with or without
-# a slash, or is missing. A handler for missing commands, like Fedora's, must not be asked about xdg-user-dir.
+# a slash, or is missing, and cdt to the Desktop in the same way. A handler for missing commands, like Fedora's, must
+# not be asked about xdg-user-dir.
 check_cd_shortcuts() {
     local home
     home=$(new_home)
-    mkdir -p "$home/bin" "$home/core" "$home/list/sub" "$home/Downloads" "$home/Telechargements"
+    mkdir -p "$home/bin" "$home/core" "$home/list/sub" "$home/Downloads" "$home/Telechargements" "$home/Desktop" \
+        "$home/Bureau"
     ln -s "$(command -v ls)" "$home/core/ls"
     expect "cdl" 'sub|list|1 list|usage: cdl [DIRECTORY] (2)' "$home" PATH="$home/core" -- \
         "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" <<'BASH'
@@ -693,7 +695,10 @@ printf '%s (%s)' "$message" "$?"
 BASH
     cat >"$home/bin/xdg-user-dir" <<'STUB'
 #!/bin/sh
-[ "$1" = DOWNLOAD ] && echo "$FOUND"
+case $1 in
+    DOWNLOAD) echo "$FOUND" ;;
+    DESKTOP) echo "$FOUND_DESKTOP" ;;
+esac
 STUB
     chmod +x "$home/bin/xdg-user-dir"
     expect "cddl" 'Telechargements|Downloads|Downloads|Downloads|usage: cddl (2)' "$home" PATH="$home/bin:$home/core" -- \
@@ -711,6 +716,99 @@ cddl
 printf '%s|' "${PWD##*/}"
 message=$(cddl x 2>&1)
 printf '%s (%s)' "$message" "$?"
+BASH
+    expect "cdt" 'Bureau|Desktop|Desktop|usage: cdt (2)' "$home" PATH="$home/bin:$home/core" -- \
+        "$REPO/home/.bashrc.d/functions.sh" "$SED_BIN" "$home/core" <<'BASH'
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+for FOUND_DESKTOP in "$HOME/Bureau" "$HOME"; do
+    export FOUND_DESKTOP
+    cdt
+    printf '%s|' "${PWD##*/}"
+done
+cd "$HOME"
+PATH=$3
+cdt
+printf '%s|' "${PWD##*/}"
+message=$(cdt x 2>&1)
+printf '%s (%s)' "$message" "$?"
+BASH
+}
+
+# check_aliases runs each listing alias in a directory holding a file, a directory, a hidden directory, and a link to a
+# directory, and compares the names it lists. It runs the short names of the network functions against stand-ins, and the
+# libwww-perl ones against a stub lwp-request, without which they must not exist.
+check_aliases() {
+    local home tool
+    home=$(new_home)
+    mkdir -p "$home/bin" "$home/core" "$home/list/dir" "$home/list/.hidden"
+    printf '%2048s' '' >"$home/list/file"
+    ln -s dir "$home/list/link"
+    for tool in grep ls sed; do
+        ln -s "$(command -v "$tool")" "$home/core/$tool"
+    done
+    cat >"$home/bin/lwp-request" <<'STUB'
+#!/bin/sh
+printf '%s ' "$*"
+STUB
+    chmod +x "$home/bin/lwp-request"
+    expect "listing aliases" \
+        'adirs .hidden dir|l dir/ file link|l. .hidden|la .hidden/ dir/ file link|ldirs dir|ll .hidden/ dir/ file link|llsd dir/|llsf file|ls dir file link|lsd dir file|lsda .hidden|lsdir dir/ link/|lsf dir file link|2.0K|lsd itself' \
+        "$home" PATH="$home/core" -- "$REPO/home/.bashrc.d/aliases.sh" "$SED_BIN" <<'BASH'
+shopt -s expand_aliases
+complete_alias() { :; }
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+cd "$HOME/list"
+# names NAME prints NAME and the name at the end of each line on stdin, except the directory itself and its parent, which
+# Bash before 5.2 includes in .*
+names() {
+    local line list=$1
+    while IFS= read -r line; do
+        line=${line%% -> *}
+        case ${line##* } in
+            . | .. | ./ | ../) ;;
+            *) [[ $line == 'total '* ]] || list+=" ${line##* }" ;;
+        esac
+    done
+    printf '%s|' "$list"
+}
+adirs | names adirs
+l | names l
+l. | names l.
+la | names la
+ldirs | names ldirs
+ll | names ll
+llsd | names llsd
+llsf | names llsf
+ls | names ls
+lsd dir file | names lsd
+lsda | names lsda
+lsdir | names lsdir
+lsf | names lsf
+[[ $(ll) == *' 2.0K '* ]] && printf '2.0K|'
+[[ $(lsd) == d*' .' ]] && printf 'lsd itself'
+BASH
+    expect "network aliases" \
+        'allips localip publicip none|-m DELETE x -m GET x -m HEAD x -m OPTIONS x -m POST x -m PUT x -m TRACE x ' \
+        "$home" PATH="$home/core" -- "$REPO/home/.bashrc.d/aliases.sh" "$SED_BIN" "$home/bin" <<'BASH'
+shopt -s expand_aliases
+complete_alias() { :; }
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+allips() { printf 'allips '; }
+localip() { printf 'localip '; }
+publicip() { printf 'publicip '; }
+ips
+locip
+pubip
+alias DELETE GET HEAD OPTIONS POST PUT TRACE >/dev/null 2>&1 || printf 'none|'
+PATH=$3
+source <("$2" '/^\[\[ \$- == \*i\* \]\] || return 0$/d' "$1")
+DELETE x
+GET x
+HEAD x
+OPTIONS x
+POST x
+PUT x
+TRACE x
 BASH
 }
 
@@ -2540,6 +2638,7 @@ main() {
     check_dotnet_path
     check_functions
     check_cd_shortcuts
+    check_aliases
     check_secret_scan
     check_pre_commit_hook
     check_install_scripts
