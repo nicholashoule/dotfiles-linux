@@ -1212,7 +1212,7 @@ SH
     output=$(run_font_installer "$home" "$helper" --dry-run) || fail "install-font.sh --dry-run" "$output"
     [[ $output == 'Would install the Meslo Nerd Font into '* && ! -e $fonts ]] || fail "install-font.sh --dry-run" "$output"
     output=$(run_font_installer "$home" "$helper") || fail "install-font.sh" "$output"
-    [[ $(cd "$fonts" && find . -type f | sort | tr '\n' ' ') == './meslolgl-nerd-font/MesloLGLNerdFont-Regular.ttf ./meslolgl-nerd-font/MesloLGLNerdFontMono-Bold.ttf ' ]] ||
+    [[ $(cd "$fonts" && find . -type f | LC_ALL=C sort | tr '\n' ' ') == './meslolgl-nerd-font/MesloLGLNerdFont-Regular.ttf ./meslolgl-nerd-font/MesloLGLNerdFontMono-Bold.ttf ' ]] ||
         fail "install-font.sh" "$output"
     rm "$release/Meslo.tar.xz"
     output=$(run_font_installer "$home" "$helper") || fail "install-font.sh, again" "$output"
