@@ -7,7 +7,8 @@ in the homeskillet repository.
 ## What's Included
 
 - **Shell:** `.bashrc`, `.bash_profile`, and `.bash_logout`, with one snippet per tool in `~/.bashrc.d` for AWS, Google
-  Cloud, Go, .NET, kubectl, OpenTofu, Terraform, Python with uv, and VS Code, plus history, aliases, and functions.
+  Cloud, Go, .NET, kubectl, OpenTofu, Terraform, Python with uv, and VS Code, plus history, aliases, functions, and
+  fzf's search keys.
   Telemetry is off wherever a tool allows it.
 - **Completion:** Tab completion through bash-completion on any distribution, completions for the snippets' tools and
   for homeskillet, and a directory for your own, loaded on first use. Completion lists color directories, files, and
@@ -128,7 +129,7 @@ the end of PATH, so a step can use a program that an earlier step installed ther
 | --- | --- | --- |
 | `gitconfig` | [init-gitconfig.sh](home/.local/share/helpers/sh/init-gitconfig.sh): a starter `~/.gitconfig` with commented examples, plus commit signing and the `gh` and `glab` credential helpers when the machine is ready for them | `~/.gitconfig` exists |
 | `local` | [init-local.sh](home/.local/share/helpers/sh/init-local.sh): a starter `~/.bashrc.d/local.sh` for this machine's own settings, holding only commented examples | `~/.bashrc.d/local.sh` exists |
-| `packages` | [install-packages.sh](home/.local/share/helpers/sh/install-packages.sh): the missing packages from [packages.txt](home/.config/dotfiles/packages.txt), such as `fzf`, `jq`, and `ripgrep`, with dnf or apt (needs sudo) | it has succeeded with the list and helper as they are |
+| `packages` | [install-packages.sh](home/.local/share/helpers/sh/install-packages.sh): the missing packages from [packages.txt](home/.config/dotfiles/packages.txt), such as `fzf`, `jq`, and `ripgrep`, with dnf or apt (needs sudo); the list says what each is for | it has succeeded with the list and helper as they are |
 | `oh-my-posh` | [install-oh-my-posh.sh](home/.local/share/helpers/sh/install-oh-my-posh.sh): the latest release's binary into `~/.local/bin`, checked against the release's SHA-256 checksums, then config auto-reload turned on once | `oh-my-posh` is on PATH or in `~/.local/bin` |
 | `meslo-nerd-font` | [install-font.sh](home/.local/share/helpers/sh/install-font.sh): the Meslo Nerd Font from its latest release, checked against its SHA-256 | the font is in `~/.local/share/fonts` |
 | `dotnet-sdk` | [install-dotnet.sh](home/.local/share/helpers/sh/install-dotnet.sh): the latest LTS SDK into `~/.dotnet` | `~/.dotnet/dotnet` exists |
@@ -276,6 +277,7 @@ aliases, functions, completions, and the prompt load only in interactive shells.
 | [aws.sh](home/.bashrc.d/aws.sh) | `AWS_REGION` and `AWS_DEFAULT_REGION` follow each other when one is set; otherwise your profile's region applies | `aws` completion |
 | [dotnet.sh](home/.bashrc.d/dotnet.sh) | .NET telemetry and first-run banner off; `~/.dotnet` and its global tools added to PATH when present | `dotnet` completion |
 | [functions.sh](home/.bashrc.d/functions.sh) | — | shell: `cddl` (to Downloads), `cdl` (`cd`, then `ls`), `cdt` (to the Desktop), `hgrep`, `paths`, `reload`, `timer`; network: `allips`, `localip`, `publicip`, `sshfingerprint`; text: `urlencode`; terminal: `colors`, `truecolor` |
+| [fzf.sh](home/.bashrc.d/fzf.sh) | — | fzf's keys: Ctrl+R, Ctrl+T, Alt+C, and `**` then Tab (see [Search with fzf](#search-with-fzf)) |
 | [gcp.sh](home/.bashrc.d/gcp.sh) | gcloud surveys and usage reporting off; `~/google-cloud-sdk/bin` added to PATH when present | `gcloud` completion for that install |
 | [golang.sh](home/.bashrc.d/golang.sh) | `GOBIN`, or the first `GOPATH` entry's `bin`, added to PATH; Go telemetry off | — |
 | [history.sh](home/.bashrc.d/history.sh) | 100,000 commands in memory and in `~/.bash_history` (200,000 lines, with their timestamps), no duplicates, saved as each command runs; every command also goes, with its time, to an archive that `hgrep` searches | — |
@@ -317,6 +319,25 @@ Installers that offer to edit `.bashrc`, such as gcloud's `install.sh` and uv's 
 link into this repository. Decline, or use `install-uv.sh`, or set `UV_NO_MODIFY_PATH=1` for uv's installer; the
 snippets already handle PATH and completion. Credentials, kubeconfig files, and settings written by `aws configure` or
 `gcloud config set` stay in their usual home-directory locations, unmanaged.
+
+## Search with fzf
+
+[fzf](https://github.com/junegunn/fzf) narrows a list as you type. Its packages leave its keys off, so `fzf.sh` turns
+them on when fzf is installed, as the `packages` setup step does:
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+R | searches the history, starting with what you have typed; Enter puts the command on the command line, to edit or run |
+| Ctrl+T | inserts files or directories at the cursor; Tab marks several |
+| Alt+C | changes to a directory below this one |
+| `**` then Tab | completes from a list: files after `vim **`, directories after `cd **`, processes after `kill **`, and hosts after `ssh **` |
+
+Esc leaves a list and changes nothing. In the Ctrl+R list, recent versions of fzf let Shift+Delete remove a command.
+That rewrites `~/.bash_history` from this shell's memory, so what other open shells saved since it started goes too; the
+archive keeps every command.
+
+`fzf.sh` reads the files from Fedora's, Debian's, or Ubuntu's package. Where they are missing, as in Ubuntu's container
+images, it runs `fzf --bash`, which needs fzf 0.48 or later; without either, Bash's own keys stay.
 
 ## Completion
 
@@ -474,6 +495,7 @@ Keep personal and machine-specific settings out of this repository, in places ho
 | Another prompt, such as Starship | decline the `oh-my-posh` setup step, or set `OHMYPOSH_THEME=none`, and start yours in `local.sh`; with neither, the system's own prompt stays |
 | Completion list colors | `LS_COLORS` entries appended in `local.sh`, such as `LS_COLORS+=':mi=00;36'` (later entries win); readline settings, such as `set colored-stats off`, in `~/.inputrc.local` |
 | History sizes, archive location | `HISTSIZE` and `HISTFILESIZE` in `local.sh`; `HISTARCHIVE` in a `~/.bashrc.d` file that sorts before `history.sh`, such as `00-local.sh` |
+| fzf's look, or a key it took | `export FZF_DEFAULT_OPTS=...` in `local.sh` (see `man fzf`); `bind '"\C-r": reverse-search-history'` there gives Ctrl+R back to Bash |
 | Tab completion for a command | `lazy_completion` or `complete_alias` in `local.sh`, or a file named after it in `~/.local/share/bash-completion/completions` for one machine, or under `home/.local/share/bash-completion/completions/` to share it (see [Completion](#completion)) |
 | Another font | `install-font.sh FILE` for one you have, or your package manager; then set `TERMINAL_FONT` in `.bash_profile`, in your fork |
 | Packages and VS Code extensions | the lists in `home/.config/dotfiles/packages.txt`, and `extensions.txt` (standard), `extensions-ai.txt`, `extensions-additional.txt`, and `extensions-devtools.txt` in `home/.config/vscode/`, in your fork |
@@ -506,6 +528,9 @@ this clone, so commit them deliberately.
   a line in `~/.bash_profile`; move it to `~/.bashrc.d/local.sh`.
 - **Home, End, or Ctrl+arrow keys stopped working:** `~/.inputrc` replaces `/etc/inputrc`, which it includes to keep
   those bindings. Check that `/etc/inputrc` exists, and add missing bindings to `~/.inputrc.local`.
+- **Ctrl+R, Ctrl+T, or Alt+C does not open a list:** `bind -X` should name `__fzf_history__`. If it does not, fzf is
+  not installed (run the `packages` setup step, then `reload`), or it is older than 0.48 and its package's files are
+  missing. If it does, the terminal takes the key first; look in its shortcuts.
 - **An old command is missing from up-arrow or Ctrl+R:** the live history keeps the newest 100,000 commands. `hgrep
   PATTERN` searches the archive, which keeps every command since it started.
 - **A completion file does not load:** its name must match the command (`mytool` or `mytool.bash`), and it loads once

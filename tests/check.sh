@@ -551,6 +551,76 @@ BASH
     done
 }
 
+# fzf.sh loads fzf's keys and ** completion from where each distribution keeps them, without running fzf, and only where
+# the keys are missing from `fzf --bash`. An fzf too old for that changes nothing and prints nothing, what a failed run
+# printed is never evaluated, and a shell that is not interactive loads nothing. Copies of fzf.sh without the
+# interactive-only test, and without hiding fzf's errors, look for the files in a home with stand-ins, which print what
+# they load.
+check_fzf() {
+    local home layout files file name expected
+    for layout in \
+        'Fedora|keys completion |usr/share/fzf/shell/key-bindings.bash etc/bash_completion.d/fzf' \
+        'Debian and Ubuntu|keys completion |usr/share/doc/fzf/examples/key-bindings.bash usr/share/doc/fzf/examples/completion.bash' \
+        'older Debian and Ubuntu|keys completion |usr/share/doc/fzf/examples/key-bindings.bash usr/share/bash-completion/completions/fzf' \
+        'no files|ran fzf --bash: keys completion |' \
+        'old fzf, no keys file|ran fzf --bash: completion |usr/share/bash-completion/completions/fzf'; do
+        IFS='|' read -r name expected files <<<"$layout"
+        home=$(new_home)
+        "$SED_BIN" -e 's/\[\[ \$- == \*i\* \]\] && //' -e "s,/usr/share/,$home/usr/share/,g" -e "s,/etc/,$home/etc/,g" \
+            -e 's, 2>/dev/null,,' "$REPO/home/.bashrc.d/fzf.sh" >"$home/fzf.sh"
+        for file in $files; do
+            mkdir -p "$home/${file%/*}"
+            case $file in
+                *key-bindings.bash) printf '%s\n' '__fzf_history__() { :; }' 'printf "keys "' ;;
+                *) printf '%s\n' '_fzf_complete() { :; }' 'printf "completion "' ;;
+            esac >"$home/$file"
+        done
+        expect "fzf.sh, $name" "$expected|" "$home" OLD="${name%%,*}" -- "$home/fzf.sh" <<'BASH'
+fzf() {
+    printf 'ran fzf %s: ' "$*" >&2
+    if [[ $OLD == 'old fzf' ]]; then
+        printf 'printf "evaluated a failed run"\n'
+        return 2
+    fi
+    printf '%s\n' '__fzf_history__() { :; }' '_fzf_complete() { :; }' 'printf "keys completion "'
+}
+source "$1"
+printf '%s' "${fzf_script-}|"
+BASH
+    done
+    expect "fzf.sh, not interactive" '' "$(new_home)" -- "$REPO/home/.bashrc.d/fzf.sh" <<'BASH'
+fzf() { printf 'ran fzf'; }
+source "$1"
+BASH
+}
+
+# The fzf installed here, when there is one, gets its keys and ** completion from fzf.sh in an interactive shell, and
+# local.sh, which loads later, can give a key back to Bash.
+check_fzf_keys() {
+    local home output
+    if [[ ! -x /usr/bin/fzf ]]; then
+        skip "fzf's keys" "fzf is not installed"
+        return
+    fi
+    if [[ ! -r /usr/share/fzf/shell/key-bindings.bash && ! -r /usr/share/doc/fzf/examples/key-bindings.bash ]] &&
+        ! /usr/bin/fzf --bash >/dev/null 2>&1; then
+        skip "fzf's keys" "this fzf is too old for fzf --bash, and its package's files are missing"
+        return
+    fi
+    home=$(new_home)
+    printf '. %q\n' "$REPO/home/.bashrc.d/fzf.sh" >"$home/.bashrc"
+    cat >"$home/typed" <<'BASH'
+[[ $(bind -X) == *__fzf_history__* && $(bind -X) == *fzf-file-widget* ]] && printf 'Ctrl+R, Ctrl+T, '
+[[ $(bind -s) == *__fzf_cd__* ]] && printf 'Alt+C, '
+declare -F _fzf_complete >/dev/null && printf '** | '
+bind '"\C-r": reverse-search-history'
+[[ $(bind -q reverse-search-history) == *'"\C-r"'* ]] && printf 'Ctrl+R given back\n'
+BASH
+    output=$(env -i HOME="$home" PATH=/usr/bin:/bin TERM=dumb "$BASH" -i "$home/typed" 2>/dev/null) || true
+    [[ $output == 'Ctrl+R, Ctrl+T, Alt+C, ** | Ctrl+R given back' ]] || fail "fzf's keys" "got '$output'"
+    pass "fzf.sh turns on the keys of the fzf installed here, and a key can go back to Bash"
+}
+
 # aws.sh leaves the region to the user's profile, and when either region variable is set, gives the other its value.
 check_aws_region() {
     local home preset expected
@@ -1303,6 +1373,8 @@ check_list_installers() {
         expect_list "shipped list, $tool" 0 "Would install with $tool: *" '' "$helper" "$stubs/$tool" -- \
             --dry-run "$REPO/home/.config/dotfiles/packages.txt"
     done
+    list=$(grep -vE '^(#|$)|[[:space:]]# [^[:space:]]' "$REPO/home/.config/dotfiles/packages.txt") || true
+    [[ -z $list ]] || fail "packages.txt" "says nothing after # about what these are for: ${list//$'\n'/, }"
     pass "install-packages.sh installs only missing packages, with dnf or apt, and only when sudo can run"
 }
 
@@ -2625,6 +2697,8 @@ main() {
     check_inputrc
     check_ls_colors
     check_completion_colors
+    check_fzf
+    check_fzf_keys
     check_aws_region
     check_telemetry_defaults
     check_history

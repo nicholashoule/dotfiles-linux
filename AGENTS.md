@@ -45,7 +45,8 @@ configuration does; this file says how to change it without breaking its guarant
   before bash-completion and the snippets. Keep anything readline reads at startup there, never in a snippet.
 - A tool's own generated completion belongs in its snippet instead, following the snippet rules above, through
   `lazy_completion` (00-completion.sh), which runs the tool on the first Tab. A snippet starts no process in a new shell
-  but the prompt's: read settings from their files, as `golang.sh` does.
+  but the prompt's: read settings from their files, as `golang.sh` does. `fzf.sh` runs fzf only where its package left
+  out the files.
 
 ## Functions, Helpers, and Scripts
 
@@ -69,6 +70,7 @@ configuration does; this file says how to change it without breaking its guarant
 ## Documentation
 
 - A `.txt` list groups its entries, each group under a short heading, such as `# Python`, with a blank line before it.
+  Each package in `packages.txt` says after `#` what it is for.
 - Comments and prose wrap at 120 columns, not 80. A helper's usage text stays under 80, the width of a small
   terminal.
 - No file holds emoji; the `demojify` pre-commit check reports any.
