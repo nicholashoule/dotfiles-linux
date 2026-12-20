@@ -11,17 +11,20 @@ alias hist='history'
 alias sudo='sudo ' # the trailing space makes the next word alias-expand too
 
 # Listing
-# Long listing format with type marks and color
-alias l='ls -lF --color=auto'    # long format, with type marks (/ * @)
-alias la='ls -laF --color=auto'  # long format, including dotfiles
-alias ll='ls -lAhF --color=auto' # long format, including hidden files, human-readable sizes
-alias ls='ls --color=auto'       # color each kind of file
-alias lsf='ls -d * --color=auto' # list only files in the current directory
-
-# Directory listing shortcuts
-alias lsd='ls -ld --color=auto'     # list only directories
-alias lsda='ls -ld .* --color=auto' # list only directories and hidden files
-alias lsdir='ls -d */ --color=auto' # list only directories in the current directory
+# adirs and ldirs print one name per line and leave out links to directories, which ls -p does not mark with a slash.
+alias adirs="ls -Ap | sed -n 's,/\$,,p'" # directory names, hidden ones included
+alias l='ls -lF --color=auto'            # long format, with type marks (/ * @)
+alias l.='ls -d .* --color=auto'         # hidden entries
+alias la='ls -laF --color=auto'          # long format, including dotfiles
+alias ldirs="ls -p | sed -n 's,/\$,,p'"  # directory names
+alias ll='ls -lAhF --color=auto'         # long format, including hidden files, human-readable sizes
+alias llsd="ls -lF | grep '^d'"          # directories only, long format
+alias llsf="ls -lF | grep '^-'"          # regular files only, long format
+alias ls='ls --color=auto'               # color each kind of file
+alias lsd='ls -ld --color=auto'          # the entries named, or else the current directory, long format
+alias lsda='ls -ld .* --color=auto'      # hidden entries, long format
+alias lsdir='ls -d */ --color=auto'      # directories, and links to them, that are not hidden
+alias lsf='ls -d * --color=auto'         # entries that are not hidden, files and directories alike
 
 # Directory navigation shortcuts
 alias ..='cd ..'                          # go up one directory level
@@ -37,6 +40,23 @@ alias cd6='cd ../../../../../..'          # go up six directory levels
 alias cd7='cd ../../../../../../..'       # go up seven directory levels
 alias cd8='cd ../../../../../../../..'    # go up eight directory levels
 alias cd9='cd ../../../../../../../../..' # go up nine directory levels
+
+# Network
+# Short names for the functions in functions.sh
+alias ips='allips'
+alias locip='localip'
+alias pubip='publicip'
+
+# HTTP requests with libwww-perl, when it is installed: GET URL, POST URL, ...
+if command -v lwp-request >/dev/null; then
+    alias DELETE='lwp-request -m DELETE'
+    alias GET='lwp-request -m GET'
+    alias HEAD='lwp-request -m HEAD'
+    alias OPTIONS='lwp-request -m OPTIONS'
+    alias POST='lwp-request -m POST'
+    alias PUT='lwp-request -m PUT'
+    alias TRACE='lwp-request -m TRACE'
+fi
 
 # Tools
 # Git, grep, tmux, and other tools
