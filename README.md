@@ -7,9 +7,8 @@ in the homeskillet repository.
 ## What's Included
 
 - **Shell:** `.bashrc`, `.bash_profile`, and `.bash_logout`, with one snippet per tool in `~/.bashrc.d` for AWS, Google
-  Cloud, Go, .NET, kubectl, OpenTofu, Terraform, Python with uv, and VS Code, plus history, aliases, functions, and
-  fzf's search keys.
-  Telemetry is off wherever a tool allows it.
+  Cloud, Go, .NET, kubectl, OpenTofu, Terraform, and Python with uv, plus history, aliases, functions, and fzf's search
+  keys. Telemetry is off wherever a tool allows it.
 - **Completion:** Tab completion through bash-completion on any distribution, completions for the snippets' tools and
   for homeskillet, and a directory for your own, loaded on first use. Completion lists color directories, files, and
   subcommands apart (`.inputrc`).
@@ -579,9 +578,9 @@ managers, and VS Code, so it installs nothing and never reads or changes your re
 tool is missing, such as vim, tmux, or Oh My Posh, is reported as skipped. It stops at the first failure and exits 0
 when every check passes, 1 when one fails, and 2 on a usage error.
 
-GitHub Actions runs the checks and ShellCheck on every push and pull request, with the homeskillet release
-`HOMESKILLET_VERSION` in [checks.yml](.github/workflows/checks.yml) names; raise it when homeskillet releases a new
-version.
+GitHub Actions runs the checks and ShellCheck on every push and pull request, with fzf installed, so its keys are
+checked too, and with the homeskillet release `HOMESKILLET_VERSION` in [checks.yml](.github/workflows/checks.yml) names;
+raise it when homeskillet releases a new version.
 
 [.pre-commit-config.yaml](.pre-commit-config.yaml) adds optional checks for [pre-commit](https://pre-commit.com), such
 as YAML and JSON syntax, whitespace, executable bits, private keys, and emoji

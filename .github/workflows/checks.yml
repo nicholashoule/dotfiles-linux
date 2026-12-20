@@ -37,6 +37,12 @@ jobs:
           "$dir/homeskillet-linux-amd64" version
           echo "HOMESKILLET=$dir/homeskillet-linux-amd64" >>"$GITHUB_ENV"
 
+      # The runner has no fzf, and without one the checks skip the keys fzf.sh turns on.
+      - name: Install fzf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fzf
+
       - name: Regression checks
         run: bash tests/check.sh "$HOMESKILLET"
 
