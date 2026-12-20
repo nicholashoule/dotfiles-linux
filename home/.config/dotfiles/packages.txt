@@ -1,30 +1,30 @@
 # General command-line packages, one per line, which the packages setup step (install-packages.sh) installs when
-# missing. Text after # is ignored. A name that differs between systems takes a prefix, apt: or dnf:, and is used only
-# there.
+# missing. Text after # is ignored; say there what each package is for. A name that differs between systems takes a
+# prefix, apt: or dnf:, and is used only there.
 # cspell:disable
 
 # Shell and terminal
-bash-completion
-tmux
-tree
+bash-completion   # Tab completion for commands, which .bashrc loads
+tmux              # terminal sessions that survive a closed window or a lost connection; set up in tmux.conf
+tree              # shows a directory and what is below it as a tree
 
 # Search and data
-fzf
-jq
-ripgrep
+fzf               # finds a past command, file, or directory as you type; fzf.sh turns on its keys, such as Ctrl+R
+jq                # reads and edits JSON, such as an API's answers
+ripgrep           # rg searches the files below a directory fast, skipping those .gitignore names
 
 # Downloads and archives
-curl
-unzip
+curl              # downloads; the install helpers and publicip need it
+unzip             # unpacks .zip archives, which GNU tar cannot
 
 # Build and version control
-git
-make
+git               # version control, for this clone too; its defaults are in ~/.config/git/config
+make              # runs the tasks in a project's Makefile
 
 # Editor
-apt:vim
-dnf:vim-enhanced
+apt:vim           # the full Vim for .vimrc; a small install has only vim-tiny
+dnf:vim-enhanced  # the full Vim for .vimrc; a small install has only vim-minimal
 
 # Linting, for the pre-commit hook
-apt:shellcheck
-dnf:ShellCheck
+apt:shellcheck    # finds mistakes in shell scripts
+dnf:ShellCheck    # finds mistakes in shell scripts
